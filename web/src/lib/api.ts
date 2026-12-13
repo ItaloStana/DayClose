@@ -121,8 +121,9 @@ export type Dashboard = {
   months: DashboardMonthRow[];
   highestMonth: DashboardMonthRow | null;
   lowestMonth: DashboardMonthRow | null;
-  yearTotalInvoice: number;
-  yearTaskCount: number;
+  periodLabel: string;
+  periodTotalInvoice: number;
+  periodTaskCount: number;
 };
 
 export type HourlyRateEntry = { effectiveFrom: string; rate: number };
@@ -157,7 +158,7 @@ export const daycloseApi = {
     api<{ importedDays: number }>(`/api/workbooks/${id}/import`, { method: "POST" }),
   month: (workbookId: number, ym: string) =>
     api<MonthDetail>(`/api/workbooks/${workbookId}/months/${ym}`),
-  dashboard: (workbookId: number, scope: "last3" | "ytd", year?: number) => {
+  dashboard: (workbookId: number, scope: "last3" | "last6" | "ytd", year?: number) => {
     const q = new URLSearchParams({ scope });
     if (year) q.set("year", String(year));
     return api<Dashboard>(`/api/workbooks/${workbookId}/dashboard?${q}`);

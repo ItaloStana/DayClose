@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
-type Scope = "last3" | "ytd";
+type Scope = "last3" | "last6" | "ytd";
 
 export default function DashboardPage() {
   const params = useParams();
@@ -37,8 +37,10 @@ export default function DashboardPage() {
         </div>
         <div className="flex flex-wrap gap-2 items-center">
           <select
-            className="rounded-xl border border-gray-200 px-3 py-2 text-sm font-bold"
+            className="rounded-xl border border-gray-200 px-3 py-2 text-sm font-bold disabled:opacity-40"
             value={year}
+            disabled={scope !== "ytd"}
+            title={scope !== "ytd" ? "Ano vale só no filtro Desde janeiro" : undefined}
             onChange={(e) => setYear(Number(e.target.value))}
           >
             {[year, year - 1].map((y) => (
@@ -50,14 +52,21 @@ export default function DashboardPage() {
           <button
             type="button"
             onClick={() => setScope("last3")}
-            className={`rounded-xl px-4 py-2 text-sm font-bold ${scope === "last3" ? "bg-[#7C3AED] text-white" : "border border-violet-200 text-[#7C3AED]"}`}
+            className={`rounded-xl px-3 py-2 text-sm font-bold ${scope === "last3" ? "bg-[#7C3AED] text-white" : "border border-violet-200 text-[#7C3AED]"}`}
           >
-            Últimos 3 meses
+            3 meses
+          </button>
+          <button
+            type="button"
+            onClick={() => setScope("last6")}
+            className={`rounded-xl px-3 py-2 text-sm font-bold ${scope === "last6" ? "bg-[#7C3AED] text-white" : "border border-violet-200 text-[#7C3AED]"}`}
+          >
+            6 meses
           </button>
           <button
             type="button"
             onClick={() => setScope("ytd")}
-            className={`rounded-xl px-4 py-2 text-sm font-bold ${scope === "ytd" ? "bg-[#7C3AED] text-white" : "border border-violet-200 text-[#7C3AED]"}`}
+            className={`rounded-xl px-3 py-2 text-sm font-bold ${scope === "ytd" ? "bg-[#7C3AED] text-white" : "border border-violet-200 text-[#7C3AED]"}`}
           >
             Desde janeiro
           </button>
@@ -65,9 +74,9 @@ export default function DashboardPage() {
       </header>
 
       <section className="rounded-3xl border border-[#7C3AED]/20 bg-[#1E1B4B] text-white p-6 shadow-lg">
-        <p className="text-xs font-bold uppercase text-violet-300 mb-1">Total acumulado em {data.year}</p>
-        <p className="text-4xl font-black">{fmt(data.yearTotalInvoice)}</p>
-        <p className="text-sm text-violet-200 mt-2">{data.yearTaskCount} entregas no ano (soma dos meses)</p>
+        <p className="text-xs font-bold uppercase text-violet-300 mb-1">Total no período — {data.periodLabel}</p>
+        <p className="text-4xl font-black">{fmt(data.periodTotalInvoice)}</p>
+        <p className="text-sm text-violet-200 mt-2">{data.periodTaskCount} entregas no período</p>
       </section>
 
       {data.currentMonth && (

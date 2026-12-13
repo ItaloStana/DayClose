@@ -12,59 +12,50 @@ public class DashboardService(AppDbContext db, MonthSummaryService months)
             ?? throw new InvalidOperationException("Planilha não encontrada.");
 
         var sheetMonths = SharePointUrlHelper.ParseSheetMonthsJson(wb.SheetMonthsJson);
-        var candidates = sheetMonths
-            .Where(m => m.StartsWith($"{y}-", StringComparison.Ordinal))
-            .OrderByDescending(m => m)
-            .ToList();
-
-        if (candidates.Count == 0)
-        {
-            candidates = await db.WorkDays.AsNoTracking()
-                .Where(d => d.SharePointWorkbookId == workbookId && d.WorkDate.Year == y)
-                .Select(d => $"{d.WorkDate.Year:D4}-{d.WorkDate.Month:D2}")
-                .Distinct()
-                .OrderByDescending(x => x)
-                .ToListAsync(ct);
-        }
-
-        var yearMonthsAll = sheetMonths
-            .Where(m => m.StartsWith($"{y}-", StringComparison.Ordinal))
-            .Union(
-                await db.WorkDays.AsNoTracking()
-                    .Where(d => d.SharePointWorkbookId == workbookId && d.WorkDate.Year == y)
-                    .Select(d => $"{d.WorkDate.Year:D4}-{d.WorkDate.Month:D2}")
-                    .ToListAsync(ct))
+        var fromDb = await db.WorkDays.AsNoTracking()
+            .Where(d => d.SharePointWorkbookId == workbookId)
+            .Select(d => $"{d.WorkDate.Year:D4}-{d.WorkDate.Month:D2}")
             .Distinct()
-            .OrderBy(m => m)
-            .ToList();
+            .ToListAsync(ct);
 
-        if (string.Equals(scope, "last3", StringComparison.OrdinalIgnoreCase))
+        var allMonthsDesc = sheetMonths.Union(fromDb).Distinct().OrderByDescending(m => m).ToList();
+        var nowYm = $"{DateTime.Now.Year:D4}-{DateTime.Now.Month:D2}";
+        var upToNow = allMonthsDesc.Where(m => string.CompareOrdinal(m, nowYm) <= 0).ToList();
+
+        var normalizedScope = scope.ToLowerInvariant() switch
         {
-            var recent = yearMonthsAll.OrderByDescending(m => m).Take(3).OrderBy(m => m).ToList();
-            candidates = recent;
-        }
-        else
-            candidates = yearMonthsAll;
+            "last6" => "last6",
+            "ytd" => "ytd",
+            _ => "last3",
+        };
+
+        List<string> candidates = normalizedScope switch
+        {
+            "last3" => upToNow.Take(3).OrderBy(m => m).ToList(),
+            "last6" => upToNow.Take(6).OrderBy(m => m).ToList(),
+            _ => upToNow
+                .Where(m => m.StartsWith($"{y}-", StringComparison.Ordinal))
+                .OrderBy(m => m)
+                .ToList(),
+        };
+
+        var periodLabel = normalizedScope switch
+        {
+            "last3" => "Últimos 3 meses",
+            "last6" => "Últimos 6 meses",
+            _ => $"Desde janeiro de {y}",
+        };
 
         var rows = new List<DashboardMonthRow>();
         foreach (var ym in candidates)
             rows.Add(await BuildRowAsync(workbookId, ym, ct));
 
-        decimal yearTotal = 0;
-        var yearTasks = 0;
-        foreach (var ym in yearMonthsAll)
-        {
-            var (forecast, taskCount, _) = await months.ComputeMonthMetricsAsync(workbookId, ym, ct);
-            yearTotal += forecast.InvoiceTotal;
-            yearTasks += taskCount;
-        }
+        decimal periodTotal = rows.Sum(r => r.InvoiceTotal);
+        var periodTasks = rows.Sum(r => r.TaskCount);
 
-        var nowYm = $"{DateTime.Now.Year:D4}-{DateTime.Now.Month:D2}";
         DashboardMonthRow? current = null;
-        if (workbookId > 0)
-        {
+        if (workbookId > 0 && HourlyRateHelper.IsYearMonth(nowYm))
             current = await BuildRowAsync(workbookId, nowYm, ct);
-        }
 
         DashboardMonthRow? highest = null;
         DashboardMonthRow? lowest = null;
@@ -76,7 +67,7 @@ public class DashboardService(AppDbContext db, MonthSummaryService months)
                 lowest = null;
         }
 
-        return new DashboardDto(y, scope, wb.Title, current, rows, highest, lowest, yearTotal, yearTasks);
+        return new DashboardDto(y, normalizedScope, periodLabel, wb.Title, current, rows, highest, lowest, periodTotal, periodTasks);
     }
 
     async Task<DashboardMonthRow> BuildRowAsync(int workbookId, string ym, CancellationToken ct)
@@ -100,10 +91,11 @@ public record DashboardMonthRow(
 public record DashboardDto(
     int Year,
     string Scope,
+    string PeriodLabel,
     string WorkbookTitle,
     DashboardMonthRow? CurrentMonth,
     IReadOnlyList<DashboardMonthRow> Months,
     DashboardMonthRow? HighestMonth,
     DashboardMonthRow? LowestMonth,
-    decimal YearTotalInvoice,
-    int YearTaskCount);
+    decimal PeriodTotalInvoice,
+    int PeriodTaskCount);
