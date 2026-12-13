@@ -12,7 +12,18 @@ public class SharePointController(SharePointExcelService excel) : ControllerBase
     [HttpPost("import/{yearMonth}")]
     public async Task<IActionResult> ImportMonth(string yearMonth, CancellationToken ct)
     {
-        var n = await excel.ImportMonthAsync(yearMonth, ct);
-        return Ok(new { importedDays = n });
+        try
+        {
+            var n = await excel.ImportMonthAsync(yearMonth, ct);
+            return Ok(new { importedDays = n });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            return Problem(detail: ex.Message, statusCode: 500, title: "Falha ao importar SharePoint");
+        }
     }
 }

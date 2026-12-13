@@ -23,7 +23,7 @@ public class MonthSummaryService(AppDbContext db, AdoClient ado)
             var days = await db.WorkDays.AsNoTracking()
                 .Where(d => d.WorkDate >= start && d.WorkDate <= end)
                 .ToListAsync(ct);
-            var totalHours = days.Sum(d => (double)(d.SharePointHours ?? TimeHelpers.PunchHours(d.StartTime, d.EndTime, d.BreakMinutes) ?? 0));
+            var totalHours = days.Sum(d => (double)(d.SharePointHours ?? PunchHours(d) ?? 0));
             items.Add(new MonthListItem(ym, TimeHelpers.FormatHours((decimal)totalHours), days.Count));
         }
         return items;
@@ -45,7 +45,8 @@ public class MonthSummaryService(AppDbContext db, AdoClient ado)
         var buckets = BuildBuckets(days);
         var allIds = buckets.SelectMany(b => b.Ids).Distinct().ToList();
         var meta = allIds.Count > 0 ? await ado.FetchMetaForIdsAsync(allIds, ct) : new Dictionary<int, PaymentCalculator.WiMeta>();
-        var forecast = PaymentCalculator.Calculate(buckets, meta, settings.HourlyRateNormal, settings.FixedExpenses);
+        var forecast = PaymentCalculator.Calculate(
+            buckets, meta, settings.HourlyRateNormal, settings.FixedExpenses, settings.NfTaxPercent);
 
         return new MonthDetailDto(yearMonth, dayDtos, forecast);
     }
@@ -66,7 +67,7 @@ public class MonthSummaryService(AppDbContext db, AdoClient ado)
             }
             else
             {
-                hours = TimeHelpers.PunchHours(d.StartTime, d.EndTime, d.BreakMinutes) ?? 0;
+                hours = PunchHours(d) ?? 0;
                 isYellow = d.SharePointDoubled == true;
                 ids = d.ClosedItems.Select(c => c.WiId).Distinct().ToList();
             }
@@ -78,7 +79,7 @@ public class MonthSummaryService(AppDbContext db, AdoClient ado)
 
     static DayCalendarDto ToDayCalendar(WorkDay d)
     {
-        var punch = TimeHelpers.PunchHours(d.StartTime, d.EndTime, d.BreakMinutes);
+        var punch = PunchHours(d);
         var hours = d.SharePointHours ?? punch ?? 0;
         var cw = d.ClosedItems.Sum(c => c.CompletedWork ?? 0);
         var status = hours <= 0 ? "vazio" :
@@ -92,6 +93,9 @@ public class MonthSummaryService(AppDbContext db, AdoClient ado)
             cw,
             d.SharePointDoubled == true);
     }
+
+    static decimal? PunchHours(WorkDay d) =>
+        TimeHelpers.PunchHours(d.StartTime, d.EndTime, d.BreakMinutes, d.LunchOutTime, d.LunchInTime);
 
     static (int year, int month) ParseYm(string ym)
     {

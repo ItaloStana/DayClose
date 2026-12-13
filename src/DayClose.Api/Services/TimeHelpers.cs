@@ -5,16 +5,41 @@ namespace DayClose.Api.Services;
 
 public static class TimeHelpers
 {
-    public static decimal? PunchHours(string? start, string? end, int breakMinutes)
+    public static decimal? PunchHours(string? start, string? end, int breakMinutes, string? lunchOut = null, string? lunchIn = null)
     {
         if (string.IsNullOrWhiteSpace(start) || string.IsNullOrWhiteSpace(end))
             return null;
         if (!TryParseHm(start, out var s) || !TryParseHm(end, out var e))
             return null;
+
+        if (TryParseHm(lunchOut, out var lo) && TryParseHm(lunchIn, out var li))
+        {
+            if (lo <= s || li <= lo || e <= li)
+                return null;
+            var morning = lo - s;
+            var afternoon = e - li;
+            return Math.Round((decimal)(morning + afternoon).TotalHours, 4);
+        }
+
         var span = e - s - TimeSpan.FromMinutes(breakMinutes);
         if (span.TotalMinutes <= 0)
             return null;
         return Math.Round((decimal)span.TotalHours, 4);
+    }
+
+    public static (string MorningText, string AfternoonText, string TotalText)? PunchSegments(
+        string? start, string? end, string? lunchOut, string? lunchIn)
+    {
+        if (string.IsNullOrWhiteSpace(start) || string.IsNullOrWhiteSpace(end))
+            return null;
+        if (!TryParseHm(start, out var s) || !TryParseHm(end, out var e))
+            return null;
+        if (!TryParseHm(lunchOut, out var lo) || !TryParseHm(lunchIn, out var li))
+            return null;
+        if (lo <= s || li <= lo || e <= li)
+            return null;
+        return (FormatHours((decimal)(lo - s).TotalHours), FormatHours((decimal)(e - li).TotalHours),
+            FormatHours((decimal)(lo - s + e - li).TotalHours));
     }
 
     public static bool TryParseHm(string text, out TimeSpan time)

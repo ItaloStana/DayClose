@@ -5,6 +5,8 @@ public class AppSettings
     public int Id { get; set; } = 1;
     public decimal HourlyRateNormal { get; set; } = 22m;
     public decimal FixedExpenses { get; set; } = 150m;
+    /// <summary>Percentual retido/pago na NF (0–100), aplicado sobre serviços.</summary>
+    public decimal NfTaxPercent { get; set; }
     public string DefaultProject { get; set; } = "Implantação";
     public string? LastAdoPollUtc { get; set; }
 }
@@ -14,6 +16,10 @@ public class WorkDay
     public int Id { get; set; }
     public DateOnly WorkDate { get; set; }
     public string? StartTime { get; set; }
+    /// <summary>SharePoint col. F — saída para almoço.</summary>
+    public string? LunchOutTime { get; set; }
+    /// <summary>SharePoint col. G — retorno do almoço.</summary>
+    public string? LunchInTime { get; set; }
     public string? EndTime { get; set; }
     public int BreakMinutes { get; set; }
     public string Status { get; set; } = "rascunho";

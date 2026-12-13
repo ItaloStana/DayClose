@@ -6,18 +6,24 @@ import { useEffect, useState } from "react";
 export default function SettingsPage() {
   const [rate, setRate] = useState(22);
   const [expenses, setExpenses] = useState(150);
+  const [nfPct, setNfPct] = useState(0);
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
     daycloseApi.settings().then((s) => {
       setRate(s.hourlyRateNormal);
       setExpenses(s.fixedExpenses);
+      setNfPct(s.nfTaxPercent ?? 0);
     });
   }, []);
 
   async function save() {
-    await daycloseApi.updateSettings({ hourlyRateNormal: rate, fixedExpenses: expenses });
-    setMsg("Salvo. A projeção do mês usa R$/h normal; dias amarelos contam 2× e 2º bug 50%.");
+    await daycloseApi.updateSettings({
+      hourlyRateNormal: rate,
+      fixedExpenses: expenses,
+      nfTaxPercent: nfPct,
+    });
+    setMsg("Salvo. A projeção usa % NF sobre serviços + despesas fixas.");
     setTimeout(() => setMsg(null), 4000);
   }
 
@@ -41,9 +47,25 @@ export default function SettingsPage() {
           />
         </label>
         <label className="block text-sm font-semibold text-gray-500">
-          Despesas fixas NF (R$)
+          Percentual pago na NF (%)
           <input
             type="number"
+            step="0.01"
+            min={0}
+            max={100}
+            className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 font-bold"
+            value={nfPct}
+            onChange={(e) => setNfPct(Number(e.target.value))}
+          />
+          <span className="text-xs font-normal text-gray-400 mt-1 block">
+            Descontado sobre o valor de serviços na projeção (ex.: impostos / retenção). Use 0 se não aplicar.
+          </span>
+        </label>
+        <label className="block text-sm font-semibold text-gray-500">
+          Despesas reembolsáveis na NF (R$)
+          <input
+            type="number"
+            step="0.01"
             className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 font-bold"
             value={expenses}
             onChange={(e) => setExpenses(Number(e.target.value))}
@@ -66,7 +88,8 @@ export default function SettingsPage() {
         {msg && <p className="text-sm text-emerald-700 font-medium">{msg}</p>}
       </div>
       <p className="text-xs text-gray-500 leading-relaxed">
-        Pagamento igual à planilha: coluna P com fundo amarelo → dobrado; rateio igual entre IDs em V–AA; segundo bug na US (ou bug filho de bug) → 50% da taxa do dia.
+        Pagamento igual à planilha: coluna P com fundo amarelo → dobrado; rateio entre IDs em V–AA; segundo bug → 50%.
+        Ponto do dia usa manhã/tarde separadas (almoço 12h–13h ou o que você informar).
       </p>
     </div>
   );

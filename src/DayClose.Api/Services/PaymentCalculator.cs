@@ -10,6 +10,8 @@ public static class PaymentCalculator
         string DoubledHoursText,
         string NormalHoursText,
         decimal ServicesValue,
+        decimal NfTaxPercent,
+        decimal NfTaxAmount,
         decimal FixedExpenses,
         decimal InvoiceTotal,
         string NfText,
@@ -22,7 +24,8 @@ public static class PaymentCalculator
         IEnumerable<DayBucket> days,
         IReadOnlyDictionary<int, WiMeta> meta,
         decimal hourlyNormal,
-        decimal fixedExpenses)
+        decimal fixedExpenses,
+        decimal nfTaxPercent = 0)
     {
         var hourlyDouble = hourlyNormal * 2;
         var hourlyHalfYellow = hourlyNormal;
@@ -107,17 +110,24 @@ public static class PaymentCalculator
         AddHours(noIdNormal, false, "full");
 
         var totalH = hY + hN + hHalfY + hHalfN;
-        var nota = Math.Round(valor + fixedExpenses, 2);
+        var services = Math.Round(valor, 2);
+        var pct = Math.Clamp(nfTaxPercent, 0, 100);
+        var taxAmount = Math.Round(services * pct / 100m, 2);
+        var nota = Math.Round(services - taxAmount + fixedExpenses, 2);
         var normText = TimeHelpers.FormatHours(hNormaisP + hN + hHalfN);
         var dobText = TimeHelpers.FormatHours(hDobradasP);
         var halfYText = TimeHelpers.FormatHours(hHalfY);
-        var nf = $"{normText} h normais + {dobText} h dobradas (sendo {halfYText} h a 50% — 2º bug) + R$ {fixedExpenses:N2} despesas → R$ {nota:N2}";
+        var taxLine = pct > 0 ? $" − {pct:N2}% NF (R$ {taxAmount:N2})" : "";
+        var nf =
+            $"{normText} h normais + {dobText} h dobradas (sendo {halfYText} h a 50% — 2º bug) · serviços R$ {services:N2}{taxLine} + R$ {fixedExpenses:N2} despesas → R$ {nota:N2}";
 
         return new MonthForecast(
             TimeHelpers.FormatHours(totalH),
             dobText,
             normText,
-            Math.Round(valor, 2),
+            services,
+            pct,
+            taxAmount,
             fixedExpenses,
             nota,
             nf,

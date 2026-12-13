@@ -20,11 +20,13 @@ public class DaysController(AppDbContext db) : ControllerBase
             .FirstOrDefaultAsync(d => d.WorkDate == workDate, ct);
         if (day is null)
             return Ok(new { workDate = date, closedItems = Array.Empty<object>() });
-        var punch = TimeHelpers.PunchHours(day.StartTime, day.EndTime, day.BreakMinutes);
+        var punch = TimeHelpers.PunchHours(day.StartTime, day.EndTime, day.BreakMinutes, day.LunchOutTime, day.LunchInTime);
         return Ok(new
         {
             workDate = day.WorkDate.ToString("yyyy-MM-dd"),
             startTime = day.StartTime,
+            lunchOutTime = day.LunchOutTime,
+            lunchInTime = day.LunchInTime,
             endTime = day.EndTime,
             breakMinutes = day.BreakMinutes,
             punchHours = punch,
@@ -57,6 +59,8 @@ public class DaysController(AppDbContext db) : ControllerBase
             db.WorkDays.Add(day);
         }
         day.StartTime = body.StartTime;
+        day.LunchOutTime = body.LunchOutTime;
+        day.LunchInTime = body.LunchInTime;
         day.EndTime = body.EndTime;
         day.BreakMinutes = body.BreakMinutes;
         day.Status = body.Status ?? day.Status;
@@ -65,5 +69,11 @@ public class DaysController(AppDbContext db) : ControllerBase
         return Ok(new { ok = true });
     }
 
-    public record DayUpdate(string? StartTime, string? EndTime, int BreakMinutes, string? Status);
+    public record DayUpdate(
+        string? StartTime,
+        string? LunchOutTime,
+        string? LunchInTime,
+        string? EndTime,
+        int BreakMinutes,
+        string? Status);
 }

@@ -18,6 +18,7 @@ public class SettingsController(AppDbContext db) : ControllerBase
         {
             hourlyRateNormal = s.HourlyRateNormal,
             fixedExpenses = s.FixedExpenses,
+            nfTaxPercent = s.NfTaxPercent,
             defaultProject = s.DefaultProject,
             lastAdoPollUtc = s.LastAdoPollUtc,
         });
@@ -31,11 +32,13 @@ public class SettingsController(AppDbContext db) : ControllerBase
             s.HourlyRateNormal = rate;
         if (body.FixedExpenses is decimal exp)
             s.FixedExpenses = exp;
+        if (body.NfTaxPercent is decimal nfPct)
+            s.NfTaxPercent = Math.Clamp(nfPct, 0, 100);
         if (body.DefaultProject is not null)
             s.DefaultProject = body.DefaultProject;
         await db.SaveChangesAsync(ct);
         return Ok(new { ok = true });
     }
 
-    public record SettingsUpdate(decimal? HourlyRateNormal, decimal? FixedExpenses, string? DefaultProject);
+    public record SettingsUpdate(decimal? HourlyRateNormal, decimal? FixedExpenses, decimal? NfTaxPercent, string? DefaultProject);
 }

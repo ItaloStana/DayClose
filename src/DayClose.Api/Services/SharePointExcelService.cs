@@ -21,7 +21,18 @@ public class SharePointExcelService(
         var url = config["DAYCLOSE_SHAREPOINT_DOWNLOAD_URL"] ?? DefaultDownloadUrl;
         var client = httpClientFactory.CreateClient();
         client.Timeout = TimeSpan.FromMinutes(2);
-        return await client.GetByteArrayAsync(url, ct);
+        client.DefaultRequestHeaders.TryAddWithoutValidation(
+            "User-Agent",
+            "Mozilla/5.0 (compatible; DayClose/1.0)");
+        using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        response.EnsureSuccessStatusCode();
+        var bytes = await response.Content.ReadAsByteArrayAsync(ct);
+        if (bytes.Length < 4 || bytes[0] != 0x50 || bytes[1] != 0x4B)
+        {
+            throw new InvalidOperationException(
+                "SharePoint não devolveu um Excel (.xlsx). Confira DAYCLOSE_SHAREPOINT_DOWNLOAD_URL ou se o link exige login.");
+        }
+        return bytes;
     }
 
     public async Task<int> ImportMonthAsync(string yearMonth, CancellationToken ct)

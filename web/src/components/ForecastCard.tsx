@@ -8,7 +8,14 @@ export function ForecastCard({ forecast }: { forecast: MonthForecast }) {
         R$ {forecast.invoiceTotal.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
       </p>
       <p className="text-sm text-gray-500 mt-1">
-        Serviços R$ {forecast.servicesValue.toFixed(2)} + despesas R$ {forecast.fixedExpenses.toFixed(2)}
+        Serviços R$ {forecast.servicesValue.toFixed(2)}
+        {forecast.nfTaxPercent > 0 && (
+          <>
+            {" "}
+            − {forecast.nfTaxPercent}% NF (R$ {forecast.nfTaxAmount.toFixed(2)})
+          </>
+        )}{" "}
+        + despesas R$ {forecast.fixedExpenses.toFixed(2)}
       </p>
       <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
         <div>

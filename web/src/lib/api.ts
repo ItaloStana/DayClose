@@ -28,7 +28,13 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     const body = await res.text();
-    throw new Error(body || res.statusText);
+    try {
+      const j = JSON.parse(body) as { error?: string; detail?: string; title?: string };
+      throw new Error(j.error || j.detail || j.title || body);
+    } catch (e) {
+      if (e instanceof Error && e.message !== body) throw e;
+      throw new Error(body || res.statusText);
+    }
   }
   return res.json() as Promise<T>;
 }
@@ -49,6 +55,8 @@ export type MonthForecast = {
   doubledHoursText: string;
   normalHoursText: string;
   servicesValue: number;
+  nfTaxPercent: number;
+  nfTaxAmount: number;
   fixedExpenses: number;
   invoiceTotal: number;
   nfText: string;
@@ -71,11 +79,19 @@ export const daycloseApi = {
   months: () => api<MonthListItem[]>("/api/months"),
   month: (ym: string) => api<MonthDetail>(`/api/months/${ym}`),
   day: (date: string) => api<Record<string, unknown>>(`/api/days/${date}`),
-  saveDay: (date: string, body: { startTime?: string; endTime?: string; breakMinutes: number }) =>
+  saveDay: (date: string, body: {
+    startTime?: string;
+    lunchOutTime?: string;
+    lunchInTime?: string;
+    endTime?: string;
+    breakMinutes: number;
+  }) =>
     api<{ ok: boolean }>(`/api/days/${date}`, { method: "PUT", body: JSON.stringify(body) }),
   settings: () =>
-    api<{ hourlyRateNormal: number; fixedExpenses: number; defaultProject: string }>("/api/settings"),
-  updateSettings: (body: { hourlyRateNormal?: number; fixedExpenses?: number }) =>
+    api<{ hourlyRateNormal: number; fixedExpenses: number; nfTaxPercent: number; defaultProject: string }>(
+      "/api/settings",
+    ),
+  updateSettings: (body: { hourlyRateNormal?: number; fixedExpenses?: number; nfTaxPercent?: number }) =>
     api<{ ok: boolean }>("/api/settings", { method: "PUT", body: JSON.stringify(body) }),
   importSharePoint: (ym: string) =>
     api<{ importedDays: number }>(`/api/sharepoint/import/${ym}`, { method: "POST" }),
