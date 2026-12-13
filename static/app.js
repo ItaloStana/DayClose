@@ -1,5 +1,14 @@
 const $ = (id) => document.getElementById(id);
 
+async function apiFetch(url, opts = {}) {
+  const r = await fetch(url, { credentials: "same-origin", ...opts });
+  if (r.status === 401) {
+    window.location.href = "/login";
+    throw new Error("auth");
+  }
+  return r;
+}
+
 function todayIso() {
   const d = new Date();
   const y = d.getFullYear();
@@ -21,7 +30,7 @@ function fromInputTime(v) {
 }
 
 async function loadDay(iso) {
-  const r = await fetch(`/api/day/${iso}`);
+  const r = await apiFetch(`/api/day/${iso}`);
   const data = await r.json();
   if (data.start_time) {
     const [sh, sm] = data.start_time.split(":");
@@ -60,7 +69,7 @@ async function saveTimes() {
     start_time: fromInputTime($("startTime").value),
     end_time: fromInputTime($("endTime").value),
   };
-  const r = await fetch(`/api/day/${iso}/times`, {
+  const r = await apiFetch(`/api/day/${iso}/times`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -83,20 +92,41 @@ function parseExtraIds(text) {
     .filter((n) => !Number.isNaN(n));
 }
 
+async function postSharepoint(iso, extra_ids) {
+  return apiFetch(`/api/day/${iso}/sharepoint`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ extra_ids }),
+  });
+}
+
 async function sendSharepoint() {
   const iso = $("workDate").value;
   if (!confirm(`Confirmar envio do dia ${iso} para SharePoint?\n(P = ponto, V = IDs — não usa soma de CW.)`)) {
     return;
   }
-  $("spMsg").textContent = "Enviando… (pode abrir login Microsoft)";
+  $("spMsg").textContent = "Enviando…";
   $("spMsg").className = "msg";
   const extra_ids = parseExtraIds($("extraIds").value);
-  const r = await fetch(`/api/day/${iso}/sharepoint`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ extra_ids }),
-  });
-  const data = await r.json().catch(() => ({}));
+  let r = await postSharepoint(iso, extra_ids);
+  let data = await r.json().catch(() => ({}));
+
+  if (r.status === 428 && data.needs_microsoft_login) {
+    const open = confirm(
+      `${data.message}\n\nCódigo: ${data.user_code}\nAbrir ${data.verification_uri} ?`
+    );
+    if (open) window.open(data.verification_uri, "_blank");
+    $("spMsg").textContent = `Informe o código ${data.user_code} no site Microsoft e clique OK no próximo passo.`;
+    if (!confirm("Já autorizou no Microsoft? OK para continuar o envio.")) return;
+    await apiFetch("/api/microsoft/complete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ flow_id: data.flow_id }),
+    });
+    r = await postSharepoint(iso, extra_ids);
+    data = await r.json().catch(() => ({}));
+  }
+
   if (!r.ok) {
     $("spMsg").textContent = data.detail || "Falha no envio";
     $("spMsg").className = "msg err";
@@ -109,7 +139,7 @@ async function sendSharepoint() {
 
 async function pollAdo() {
   $("pollMsg").textContent = "Consultando ADO…";
-  const r = await fetch("/api/ado/poll", { method: "POST" });
+  const r = await apiFetch("/api/ado/poll", { method: "POST" });
   const data = await r.json();
   $("pollMsg").textContent = r.ok
     ? `+${data.added} novos, ${data.skipped} já conhecidos`
@@ -123,6 +153,10 @@ function init() {
   $("btnSave").addEventListener("click", saveTimes);
   $("btnSharepoint").addEventListener("click", sendSharepoint);
   $("btnPoll").addEventListener("click", pollAdo);
+  $("btnLogout").addEventListener("click", async () => {
+    await apiFetch("/api/logout", { method: "POST" });
+    window.location.href = "/login";
+  });
   loadDay($("workDate").value);
   setInterval(() => loadDay($("workDate").value), 5 * 60 * 1000);
 }

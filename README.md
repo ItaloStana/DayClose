@@ -56,6 +56,22 @@ Abrir **http://127.0.0.1:8765**
 3. **Resumo**: ponto, soma CW, gap, lista (destaque se *estimativa* no título).
 4. **SharePoint** (botão + confirmação): **P** = ponto, **V** = IDs; não envia soma de CW.
 
+## Deploy na nuvem (URL sem rodar local)
+
+**Recomendado: [Render](https://render.com)** — um serviço Python com disco persistente (SQLite + token Microsoft). **Não precisa** de Supabase/Neon para o seu caso (app só seu).
+
+1. No Render: **New → Blueprint** e aponte para `ItaloStana/DayClose` (usa `render.yaml`), **ou** Web Service manual com o mesmo `startCommand`.
+2. Variáveis de ambiente (obrigatórias na nuvem):
+   - `DAYCLOSE_AUTH_USER` — seu usuário de login
+   - `DAYCLOSE_AUTH_PASSWORD` — senha forte
+   - `DAYCLOSE_SESSION_SECRET` — string longa aleatória (ex. 32+ caracteres)
+   - `AZURE_DEVOPS_PAT_INPART` — mesmo PAT local (marcar *Secret*)
+3. Acesse `https://seu-servico.onrender.com` → tela de **login** → app em `/app`.
+
+Na **primeira** exportação SharePoint na nuvem, o app mostra **código Microsoft** (device flow); depois o token fica no disco `/var/data`.
+
+**Vercel:** só faria sentido para uma **landing page** estática; a API FastAPI + SQLite + poll contínuo ficam no **Render**, não na Vercel.
+
 ## Licença
 
 [MIT](LICENSE)

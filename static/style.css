@@ -19,7 +19,15 @@ body {
   margin-inline: auto;
 }
 
+header { position: relative; }
 header h1 { margin: 0 0 0.25rem; font-size: 1.5rem; }
+header .logout {
+  position: absolute;
+  top: 0;
+  right: 0;
+  font-size: 0.8rem;
+  padding: 0.35rem 0.65rem;
+}
 .sub { color: var(--muted); margin: 0 0 1.5rem; font-size: 0.9rem; }
 
 .card {

@@ -6,19 +6,33 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.middleware.sessions import SessionMiddleware
 
 from app import db
 from app.ado_poll import poll_closed_work_items
-from app.config import ADO_POLL_SECONDS, HOST, PORT, ROOT
-from app.excel_sync import sync_day_to_sharepoint
+from app.auth import (
+    credentials_configured,
+    is_public_path,
+    login_session,
+    logout_session,
+    require_user,
+    session_user,
+    verify_login,
+)
+from app.config import ADO_POLL_SECONDS, AUTH_ENABLED, HOST, PORT, ROOT, SESSION_SECRET
+from app.excel_sync import (
+    MicrosoftDeviceCodeRequired,
+    complete_microsoft_device_flow,
+    sync_day_to_sharepoint,
+)
 from app.summary import build_daily_summary, example_fictitious_summary
 
 logging.basicConfig(level=logging.INFO)
-log = logging.getLogger("ponto")
+log = logging.getLogger("dayclose")
 TZ = ZoneInfo("America/Sao_Paulo")
 
 
@@ -44,6 +58,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="DayClose", lifespan=lifespan)
+app.add_middleware(SessionMiddleware, secret_key=SESSION_SECRET, https_only=bool(__import__("os").environ.get("PORT")))
 static_dir = ROOT / "static"
 
 
@@ -58,22 +73,67 @@ class SharepointBody(BaseModel):
     extra_ids: list[int] = Field(default_factory=list)
 
 
+class LoginBody(BaseModel):
+    username: str
+    password: str
+
+
+class MicrosoftCompleteBody(BaseModel):
+    flow_id: str
+
+
+@app.middleware("http")
+async def auth_gate(request: Request, call_next):
+    if not AUTH_ENABLED:
+        return await call_next(request)
+    path = request.url.path
+    if is_public_path(path):
+        return await call_next(request)
+    if session_user(request):
+        return await call_next(request)
+    if path.startswith("/api/"):
+        return JSONResponse({"detail": "Não autenticado"}, status_code=401)
+    return RedirectResponse(url="/login")
+
+
 def _summary_should_highlight() -> bool:
     now = datetime.now(TZ)
     return now.hour >= 19 and now.minute >= 30
+
+
+@app.post("/api/login")
+def api_login(body: LoginBody, request: Request):
+    if not verify_login(body.username, body.password):
+        raise HTTPException(status_code=401, detail="Credenciais inválidas")
+    login_session(request, body.username.strip())
+    return {"ok": True, "user": body.username.strip()}
+
+
+@app.post("/api/logout")
+def api_logout(request: Request):
+    logout_session(request)
+    return {"ok": True}
+
+
+@app.get("/api/me")
+def api_me(request: Request):
+    user = session_user(request)
+    return {"user": user, "auth_enabled": AUTH_ENABLED}
 
 
 @app.get("/api/health")
 def health():
     return {
         "ok": True,
+        "auth": AUTH_ENABLED,
         "ado_poll_seconds": ADO_POLL_SECONDS,
         "last_ado_poll": db.get_setting("ado_poll_last_run"),
     }
 
 
 @app.get("/api/today")
-def today():
+def today(request: Request):
+    require_user(request)
     d = datetime.now(TZ).date()
     db.ensure_day(d)
     summary = build_daily_summary(d)
@@ -82,7 +142,8 @@ def today():
 
 
 @app.get("/api/day/{iso_date}")
-def day_by_date(iso_date: str):
+def day_by_date(iso_date: str, request: Request):
+    require_user(request)
     try:
         d = date.fromisoformat(iso_date)
     except ValueError:
@@ -94,7 +155,8 @@ def day_by_date(iso_date: str):
 
 
 @app.put("/api/day/{iso_date}/times")
-def set_times(iso_date: str, body: DayTimesBody):
+def set_times(iso_date: str, body: DayTimesBody, request: Request):
+    require_user(request)
     try:
         d = date.fromisoformat(iso_date)
     except ValueError:
@@ -111,34 +173,72 @@ def set_times(iso_date: str, body: DayTimesBody):
 
 
 @app.post("/api/ado/poll")
-def ado_poll_now():
+def ado_poll_now(request: Request):
+    require_user(request)
     try:
         return poll_closed_work_items()
     except Exception as e:
         raise HTTPException(500, str(e))
 
 
+@app.post("/api/microsoft/complete")
+def microsoft_complete(body: MicrosoftCompleteBody, request: Request):
+    require_user(request)
+    try:
+        complete_microsoft_device_flow(body.flow_id)
+        return {"ok": True}
+    except Exception as e:
+        raise HTTPException(500, str(e))
+
+
 @app.post("/api/day/{iso_date}/sharepoint")
-def send_sharepoint(iso_date: str, body: SharepointBody):
+def send_sharepoint(iso_date: str, body: SharepointBody, request: Request):
+    require_user(request)
     day = db.get_day_by_date(date.fromisoformat(iso_date))
     if not day:
         raise HTTPException(404, "Dia não encontrado")
     try:
         result = sync_day_to_sharepoint(int(day["id"]), body.extra_ids)
         return result
+    except MicrosoftDeviceCodeRequired as dc:
+        return JSONResponse(
+            {
+                "needs_microsoft_login": True,
+                "flow_id": dc.flow_id,
+                "user_code": dc.user_code,
+                "verification_uri": dc.verification_uri,
+                "message": dc.message,
+            },
+            status_code=428,
+        )
     except Exception as e:
         log.exception("SharePoint")
         raise HTTPException(500, str(e))
 
 
 @app.get("/api/example-summary")
-def example_summary():
+def example_summary(request: Request):
+    require_user(request)
     return example_fictitious_summary()
 
 
-@app.get("/")
-def index():
+@app.get("/login")
+def login_page():
+    return FileResponse(static_dir / "login.html")
+
+
+@app.get("/app")
+def app_page(request: Request):
+    if AUTH_ENABLED and not session_user(request):
+        return RedirectResponse("/login")
     return FileResponse(static_dir / "index.html")
+
+
+@app.get("/")
+def root(request: Request):
+    if AUTH_ENABLED and not session_user(request):
+        return RedirectResponse("/login")
+    return RedirectResponse("/app")
 
 
 app.mount("/static", StaticFiles(directory=static_dir), name="static")
@@ -147,6 +247,8 @@ app.mount("/static", StaticFiles(directory=static_dir), name="static")
 def run():
     import uvicorn
 
+    if credentials_configured():
+        log.info("Autenticação ativa (DAYCLOSE_AUTH_*)")
     uvicorn.run("app.main:app", host=HOST, port=PORT, reload=False)
 
 

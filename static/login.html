@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DayClose — Login</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header>
+    <h1>DayClose</h1>
+    <p class="sub">Login para acessar seu apontamento</p>
+  </header>
+  <main>
+    <section class="card">
+      <form id="loginForm">
+        <label>Usuário <input type="text" id="user" autocomplete="username" required /></label>
+        <label>Senha <input type="password" id="pass" autocomplete="current-password" required /></label>
+        <button type="submit" class="primary">Entrar</button>
+      </form>
+      <p id="err" class="msg err"></p>
+    </section>
+  </main>
+  <script>
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const r = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: document.getElementById("user").value,
+          password: document.getElementById("pass").value,
+        }),
+      });
+      if (!r.ok) {
+        document.getElementById("err").textContent = "Usuário ou senha inválidos.";
+        return;
+      }
+      window.location.href = "/app";
+    });
+  </script>
+</body>
+</html>

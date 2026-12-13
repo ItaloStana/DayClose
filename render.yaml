@@ -1,0 +1,29 @@
+# Blueprint Render — https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: dayclose
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.5"
+      - key: PYTHONPATH
+        value: .
+      - key: DAYCLOSE_DATA_DIR
+        value: /var/data
+      - key: DAYCLOSE_HEADLESS
+        value: "1"
+      - key: DAYCLOSE_AUTH_USER
+        sync: false
+      - key: DAYCLOSE_AUTH_PASSWORD
+        sync: false
+      - key: DAYCLOSE_SESSION_SECRET
+        sync: false
+      - key: AZURE_DEVOPS_PAT_INPART
+        sync: false
+    disk:
+      name: dayclose-data
+      mountPath: /var/data
+      sizeGB: 1

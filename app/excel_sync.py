@@ -27,6 +27,23 @@ try:
 except ImportError:  # pragma: no cover
     msal = None
 
+_pending_device_flows: dict[str, dict] = {}
+
+
+class MicrosoftDeviceCodeRequired(Exception):
+    def __init__(
+        self,
+        flow_id: str,
+        user_code: str,
+        verification_uri: str,
+        message: str,
+    ):
+        self.flow_id = flow_id
+        self.user_code = user_code
+        self.verification_uri = verification_uri
+        self.message = message
+        super().__init__(message)
+
 
 def _share_to_drive_item_url() -> str:
     encoded = base64.urlsafe_b64encode(SHAREPOINT_SHARE_URL.encode()).decode().rstrip("=")
@@ -39,25 +56,68 @@ def _token_cache():
     return msal.SerializableTokenCache()
 
 
-def get_graph_token_interactive() -> str:
+def _msal_app(cache):
     if msal is None:
         raise RuntimeError("msal não instalado")
+    return msal.PublicClientApplication(
+        MSAL_CLIENT_ID,
+        authority="https://login.microsoftonline.com/common",
+        token_cache=cache,
+    )
+
+
+def _persist_cache(cache) -> None:
+    if cache.has_state_changed:
+        TOKEN_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        TOKEN_CACHE.write_text(cache.serialize())
+
+
+def complete_microsoft_device_flow(flow_id: str) -> None:
+    flow = _pending_device_flows.get(flow_id)
+    if not flow:
+        raise RuntimeError("Fluxo Microsoft expirado. Inicie o envio novamente.")
     cache = _token_cache()
     if TOKEN_CACHE.exists():
         cache.deserialize(TOKEN_CACHE.read_text())
-    app = msal.PublicClientApplication(
-        MSAL_CLIENT_ID, authority="https://login.microsoftonline.com/common", token_cache=cache
-    )
+    app = _msal_app(cache)
+    result = app.acquire_token_by_device_flow(flow)
+    _pending_device_flows.pop(flow_id, None)
+    _persist_cache(cache)
+    if "access_token" not in result:
+        raise RuntimeError(result.get("error_description", "Falha no login Microsoft"))
+
+
+def get_graph_access_token() -> str:
+    cache = _token_cache()
+    if TOKEN_CACHE.exists():
+        cache.deserialize(TOKEN_CACHE.read_text())
+    app = _msal_app(cache)
     accounts = app.get_accounts()
     result = None
     if accounts:
         result = app.acquire_token_silent(MSAL_SCOPES, account=accounts[0])
-    if not result:
-        flow = app.acquire_token_interactive(scopes=MSAL_SCOPES)
-        result = flow
-    if TOKEN_CACHE.exists() or cache.has_state_changed:
-        TOKEN_CACHE.parent.mkdir(parents=True, exist_ok=True)
-        TOKEN_CACHE.write_text(cache.serialize())
+    if result and "access_token" in result:
+        _persist_cache(cache)
+        return result["access_token"]
+
+    import os
+    import uuid
+
+    if os.environ.get("PORT") or os.environ.get("DAYCLOSE_HEADLESS"):
+        flow = app.initiate_device_flow(scopes=MSAL_SCOPES)
+        if "user_code" not in flow:
+            raise RuntimeError("Não foi possível iniciar login Microsoft (device flow)")
+        flow_id = str(uuid.uuid4())
+        _pending_device_flows[flow_id] = flow
+        raise MicrosoftDeviceCodeRequired(
+            flow_id,
+            flow["user_code"],
+            flow["verification_uri"],
+            flow.get("message", "Autorize no navegador"),
+        )
+
+    result = app.acquire_token_interactive(scopes=MSAL_SCOPES)
+    _persist_cache(cache)
     if "access_token" not in result:
         raise RuntimeError(result.get("error_description", "Falha no login Microsoft"))
     return result["access_token"]
@@ -158,7 +218,7 @@ def sync_day_to_sharepoint(day_id: int, extra_ids: list[int] | None = None) -> d
             day.get("lunch_in") or "13:00",
             ids,
         )
-        token = get_graph_token_interactive()
+        token = get_graph_access_token()
         upload_workbook(xlsx, token)
 
     db.mark_day_sent(day_id)

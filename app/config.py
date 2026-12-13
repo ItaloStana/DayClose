@@ -4,9 +4,23 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = ROOT / "data"
+
+_data = os.environ.get("DAYCLOSE_DATA_DIR")
+DATA_DIR = Path(_data) if _data else ROOT / "data"
 DB_PATH = DATA_DIR / "ponto.db"
 TOKEN_CACHE = DATA_DIR / "msal_token_cache.bin"
+
+AUTH_USERNAME = os.environ.get("DAYCLOSE_AUTH_USER", "italo")
+AUTH_PASSWORD = os.environ.get("DAYCLOSE_AUTH_PASSWORD", "")
+AUTH_ENABLED = bool(AUTH_PASSWORD)
+
+SESSION_SECRET = os.environ.get("DAYCLOSE_SESSION_SECRET", "")
+if AUTH_ENABLED and not SESSION_SECRET:
+    raise RuntimeError(
+        "Defina DAYCLOSE_SESSION_SECRET quando DAYCLOSE_AUTH_PASSWORD estiver configurado."
+    )
+if not SESSION_SECRET:
+    SESSION_SECRET = "dev-only-change-in-production"
 
 SHAREPOINT_SHARE_URL = (
     "https://zdzcodecombr-my.sharepoint.com/:x:/g/personal/"
@@ -33,5 +47,5 @@ MSAL_CLIENT_ID = os.environ.get(
 )
 MSAL_SCOPES = ["Files.ReadWrite.All", "offline_access"]
 
-HOST = "127.0.0.1"
-PORT = 8765
+PORT = int(os.environ.get("PORT", os.environ.get("DAYCLOSE_PORT", "8765")))
+HOST = os.environ.get("HOST", "0.0.0.0" if os.environ.get("PORT") else "127.0.0.1")
