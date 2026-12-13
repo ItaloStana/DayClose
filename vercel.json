@@ -1,0 +1,11 @@
+{
+  "framework": null,
+  "installCommand": "cd frontend && npm install",
+  "buildCommand": "cd frontend && npm run build",
+  "outputDirectory": "frontend",
+  "rewrites": [
+    { "source": "/app", "destination": "/index.html" },
+    { "source": "/login", "destination": "/login.html" },
+    { "source": "/", "destination": "/login.html" }
+  ]
+}
