@@ -128,6 +128,13 @@ namespace DayClose.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("HourlyRateHistoryJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("HourlyRateNormal")
+                        .HasColumnType("numeric");
+
                     b.Property<string>("ShareUrl")
                         .IsRequired()
                         .HasColumnType("text");

@@ -9,14 +9,27 @@ public static class HourlyRateHelper
 
     public record Entry(string EffectiveFrom, decimal Rate);
 
-    public static List<Entry> Parse(AppSettings settings)
+    public static List<Entry> Parse(AppSettings settings) =>
+        ParseJson(settings.HourlyRateHistoryJson, settings.HourlyRateNormal);
+
+    public static List<Entry> ParseWorkbook(SharePointWorkbook workbook, AppSettings settings)
     {
-        var fallback = settings.HourlyRateNormal;
-        if (string.IsNullOrWhiteSpace(settings.HourlyRateHistoryJson))
+        var fallback = workbook.HourlyRateNormal > 0 ? workbook.HourlyRateNormal : settings.HourlyRateNormal;
+        if (!string.IsNullOrWhiteSpace(workbook.HourlyRateHistoryJson) && workbook.HourlyRateHistoryJson != "[]")
+            return ParseJson(workbook.HourlyRateHistoryJson, fallback);
+        return Parse(settings);
+    }
+
+    public static decimal FallbackRate(SharePointWorkbook workbook, AppSettings settings) =>
+        workbook.HourlyRateNormal > 0 ? workbook.HourlyRateNormal : settings.HourlyRateNormal;
+
+    static List<Entry> ParseJson(string? json, decimal fallback)
+    {
+        if (string.IsNullOrWhiteSpace(json) || json == "[]")
             return [new Entry("2000-01", fallback)];
         try
         {
-            var raw = JsonSerializer.Deserialize<List<EntryDto>>(settings.HourlyRateHistoryJson, JsonOpts);
+            var raw = JsonSerializer.Deserialize<List<EntryDto>>(json, JsonOpts);
             if (raw is null || raw.Count == 0)
                 return [new Entry("2000-01", fallback)];
             return Normalize(raw.Select(e => new Entry(e.EffectiveFrom, e.Rate)).ToList(), fallback);
@@ -73,6 +86,15 @@ public static class HourlyRateHelper
         history = Normalize(history, settings.HourlyRateNormal);
         settings.HourlyRateHistoryJson = Serialize(history);
         settings.HourlyRateNormal = LatestRate(history, settings.HourlyRateNormal);
+    }
+
+    public static void ApplyWorkbookHistory(SharePointWorkbook workbook, AppSettings settings, List<Entry> history)
+    {
+        var fallback = FallbackRate(workbook, settings);
+        history = Normalize(history, fallback);
+        workbook.HourlyRateHistoryJson = Serialize(history);
+        workbook.HourlyRateNormal = LatestRate(history, fallback);
+        workbook.UpdatedAt = DateTimeOffset.UtcNow;
     }
 
     public static bool IsYearMonth(string ym) =>

@@ -27,6 +27,9 @@ public class SharePointWorkbook
     public string ShareUrl { get; set; } = "";
     /// <summary>Abas yyyy-MM detectadas na planilha (JSON).</summary>
     public string SheetMonthsJson { get; set; } = "[]";
+    /// <summary>Valor hora vigente desta planilha (NF).</summary>
+    public decimal HourlyRateNormal { get; set; }
+    public string HourlyRateHistoryJson { get; set; } = "[]";
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 

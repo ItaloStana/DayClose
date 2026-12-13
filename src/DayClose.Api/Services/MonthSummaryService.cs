@@ -5,6 +5,71 @@ namespace DayClose.Api.Services;
 
 public class MonthSummaryService(AppDbContext db, AdoClient ado, ILogger<MonthSummaryService> log)
 {
+    public async Task<IReadOnlyList<DashboardMonthRow>> ComputeDashboardMonthsAsync(int workbookId, CancellationToken ct)
+    {
+        var wb = await db.SharePointWorkbooks.AsNoTracking().FirstOrDefaultAsync(w => w.Id == workbookId, ct)
+            ?? throw new InvalidOperationException("Planilha não encontrada.");
+
+        var allDays = await db.WorkDays.AsNoTracking()
+            .Include(d => d.ClosedItems)
+            .Where(d => d.SharePointWorkbookId == workbookId)
+            .ToListAsync(ct);
+
+        var settings = await db.Settings.AsNoTracking().FirstAsync(ct);
+        var rateHistory = HourlyRateHelper.ParseWorkbook(wb, settings);
+        var fallbackRate = HourlyRateHelper.FallbackRate(wb, settings);
+        var sheetMonths = SharePointUrlHelper.ParseSheetMonthsJson(wb.SheetMonthsJson);
+        var nowYm = $"{DateTime.Now.Year:D4}-{DateTime.Now.Month:D2}";
+
+        var monthKeys = sheetMonths
+            .Union(allDays.Select(d => $"{d.WorkDate.Year:D4}-{d.WorkDate.Month:D2}"))
+            .Where(m => string.CompareOrdinal(m, nowYm) <= 0)
+            .Distinct()
+            .OrderBy(m => m)
+            .ToList();
+
+        var allIds = monthKeys
+            .SelectMany(ym =>
+            {
+                var (y, m) = ParseYm(ym);
+                var start = new DateOnly(y, m, 1);
+                var end = start.AddMonths(1).AddDays(-1);
+                var days = allDays.Where(d => d.WorkDate >= start && d.WorkDate <= end).ToList();
+                return BuildBuckets(days).SelectMany(b => b.Ids);
+            })
+            .Distinct()
+            .ToList();
+
+        var meta = await LoadAdoMetaOrEmptyAsync("dashboard", allIds, ct);
+        var rows = new List<DashboardMonthRow>();
+
+        foreach (var ym in monthKeys)
+        {
+            var (year, month) = ParseYm(ym);
+            var start = new DateOnly(year, month, 1);
+            var end = start.AddMonths(1).AddDays(-1);
+            var days = allDays.Where(d => d.WorkDate >= start && d.WorkDate <= end).ToList();
+            var hourly = HourlyRateHelper.RateForYearMonth(rateHistory, ym, fallbackRate);
+            var buckets = BuildBuckets(days);
+            var forecast = PaymentCalculator.Calculate(
+                buckets, meta, hourly, settings.FixedExpenses, settings.NfTaxPercent);
+            var taskCount = days
+                .SelectMany(d => TimeHelpers.ParseWiIds(d.SharePointIds).Concat(d.ClosedItems.Select(c => c.WiId)))
+                .Distinct()
+                .Count();
+            var hours = days.Sum(d => (double)(d.SharePointHours ?? PunchHours(d) ?? 0));
+            rows.Add(new DashboardMonthRow(
+                ym,
+                forecast.InvoiceTotal,
+                forecast.TotalHoursText,
+                Math.Round((decimal)hours, 4),
+                taskCount,
+                hourly));
+        }
+
+        return rows;
+    }
+
     public async Task<(PaymentCalculator.MonthForecast Forecast, int TaskCount, decimal HoursDecimal)> ComputeMonthMetricsAsync(
         int workbookId,
         string yearMonth,
@@ -19,8 +84,10 @@ public class MonthSummaryService(AppDbContext db, AdoClient ado, ILogger<MonthSu
             .ToListAsync(ct);
 
         var settings = await db.Settings.AsNoTracking().FirstAsync(ct);
-        var rateHistory = HourlyRateHelper.Parse(settings);
-        var hourly = HourlyRateHelper.RateForYearMonth(rateHistory, yearMonth, settings.HourlyRateNormal);
+        var wb = await db.SharePointWorkbooks.AsNoTracking().FirstAsync(w => w.Id == workbookId, ct);
+        var rateHistory = HourlyRateHelper.ParseWorkbook(wb, settings);
+        var hourly = HourlyRateHelper.RateForYearMonth(
+            rateHistory, yearMonth, HourlyRateHelper.FallbackRate(wb, settings));
         var buckets = BuildBuckets(days);
         var allIds = buckets.SelectMany(b => b.Ids).Distinct().ToList();
         var meta = await LoadAdoMetaOrEmptyAsync(yearMonth, allIds, ct);

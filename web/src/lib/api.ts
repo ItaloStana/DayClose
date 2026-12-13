@@ -113,17 +113,11 @@ export type DashboardMonthRow = {
   hourlyRate: number;
 };
 
-export type Dashboard = {
-  year: number;
-  scope: string;
+export type DashboardPayload = {
+  workbookId: number;
   workbookTitle: string;
   currentMonth: DashboardMonthRow | null;
-  months: DashboardMonthRow[];
-  highestMonth: DashboardMonthRow | null;
-  lowestMonth: DashboardMonthRow | null;
-  periodLabel: string;
-  periodTotalInvoice: number;
-  periodTaskCount: number;
+  allMonths: DashboardMonthRow[];
 };
 
 export type HourlyRateEntry = { effectiveFrom: string; rate: number };
@@ -158,11 +152,26 @@ export const daycloseApi = {
     api<{ importedDays: number }>(`/api/workbooks/${id}/import`, { method: "POST" }),
   month: (workbookId: number, ym: string) =>
     api<MonthDetail>(`/api/workbooks/${workbookId}/months/${ym}`),
-  dashboard: (workbookId: number, scope: "last3" | "last6" | "ytd", year?: number) => {
-    const q = new URLSearchParams({ scope });
-    if (year) q.set("year", String(year));
-    return api<Dashboard>(`/api/workbooks/${workbookId}/dashboard?${q}`);
-  },
+  dashboard: (workbookId: number) =>
+    api<DashboardPayload>(`/api/workbooks/${workbookId}/dashboard`),
+  workbookHourlyRates: (workbookId: number) =>
+    api<{
+      workbookId: number;
+      hourlyRateNormal: number;
+      hourlyRateHistory: HourlyRateEntry[];
+      sheetMonths: string[];
+    }>(`/api/workbooks/${workbookId}/hourly-rates`),
+  updateWorkbookHourlyRates: (
+    workbookId: number,
+    body: {
+      hourlyRateHistory?: HourlyRateEntry[];
+      newHourlyRate?: { rate: number; referenceMonth?: string; applyThisMonth: boolean };
+    },
+  ) =>
+    api<{ ok: boolean }>(`/api/workbooks/${workbookId}/hourly-rates`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
   day: (workbookId: number, date: string) =>
     api<Record<string, unknown>>(`/api/days/${date}?workbookId=${workbookId}`),
   saveDay: (workbookId: number, date: string, body: {

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Calendar, Settings, LogOut, ChevronDown, ChevronRight, FileSpreadsheet, LayoutDashboard } from "lucide-react";
 import type { WorkbookSidebar } from "@/lib/api";
 import { clearToken } from "@/lib/api";
+import { setActiveWorkbookId } from "@/lib/workbookStorage";
 import { useState } from "react";
 
 export function Sidebar({ workbooks }: { workbooks: WorkbookSidebar[] }) {
@@ -68,6 +69,7 @@ export function Sidebar({ workbooks }: { workbooks: WorkbookSidebar[] }) {
                 <div className="pb-2 px-2 flex flex-col gap-2">
                   <Link
                     href={`/w/${wb.id}/dashboard`}
+                    onClick={() => setActiveWorkbookId(wb.id)}
                     className={`flex items-center gap-3 rounded-2xl px-4 py-3 font-black transition shadow-sm ${
                       isDash
                         ? "bg-gradient-to-r from-[#7C3AED] to-[#5B21B6] text-white shadow-violet-200"
@@ -88,6 +90,7 @@ export function Sidebar({ workbooks }: { workbooks: WorkbookSidebar[] }) {
                       <Link
                         key={m.yearMonth}
                         href={href}
+                        onClick={() => setActiveWorkbookId(wb.id)}
                         className={`flex items-center justify-between rounded-lg px-3 py-1.5 ml-1 transition ${
                           active ? "bg-[#F3E8FF] text-[#7C3AED]" : "text-gray-600 hover:bg-gray-50"
                         }`}

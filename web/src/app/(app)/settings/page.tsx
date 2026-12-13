@@ -4,19 +4,31 @@ import { daycloseApi, type HourlyRateEntry, type WorkbookSidebar } from "@/lib/a
 import { useEffect, useState } from "react";
 import { CloudDownload, Trash2 } from "lucide-react";
 
-type Tab = "geral" | "hora" | "sharepoint";
+type Tab = "geral" | "sharepoint";
 
 function defaultYm() {
   const n = new Date();
   return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}`;
 }
 
+function rateForYearMonth(history: HourlyRateEntry[], yearMonth: string, fallback: number): number {
+  let hit: HourlyRateEntry | undefined;
+  for (const e of history) {
+    if (e.effectiveFrom <= yearMonth && (!hit || e.effectiveFrom > hit.effectiveFrom)) hit = e;
+  }
+  return hit?.rate ?? fallback;
+}
+
 export default function SettingsPage() {
   const [tab, setTab] = useState<Tab>("geral");
-  const [rateHistory, setRateHistory] = useState<HourlyRateEntry[]>([]);
+  const [expandedWb, setExpandedWb] = useState<number | null>(null);
+  const [wbRates, setWbRates] = useState<HourlyRateEntry[]>([]);
+  const [wbRateNormal, setWbRateNormal] = useState(22);
+  const [wbSheetMonths, setWbSheetMonths] = useState<string[]>([]);
+  const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const [newRate, setNewRate] = useState(22);
   const [refMonth, setRefMonth] = useState(defaultYm);
-  const [applyThisMonth, setApplyThisMonth] = useState(false);
+  const [applyThisMonth, setApplyThisMonth] = useState(true);
   const [expenses, setExpenses] = useState(150);
   const [nfPct, setNfPct] = useState(0);
   const [presets, setPresets] = useState<string[]>(["Implantação"]);
@@ -34,8 +46,6 @@ export default function SettingsPage() {
 
   useEffect(() => {
     daycloseApi.settings().then((s) => {
-      setNewRate(s.hourlyRateNormal);
-      setRateHistory(s.hourlyRateHistory?.length ? [...s.hourlyRateHistory] : [{ effectiveFrom: "2000-01", rate: s.hourlyRateNormal }]);
       setExpenses(s.fixedExpenses);
       setNfPct(s.nfTaxPercent ?? 0);
       setPresets(s.projectPresets?.length ? s.projectPresets : [s.defaultProject]);
@@ -63,36 +73,43 @@ export default function SettingsPage() {
     flash("Salvo.");
   }
 
-  async function reloadRates() {
-    const s = await daycloseApi.settings();
-    setNewRate(s.hourlyRateNormal);
-    setRateHistory(s.hourlyRateHistory ?? []);
+  async function toggleWorkbookPanel(wbId: number) {
+    if (expandedWb === wbId) {
+      setExpandedWb(null);
+      return;
+    }
+    const r = await daycloseApi.workbookHourlyRates(wbId);
+    setExpandedWb(wbId);
+    setWbRates([...r.hourlyRateHistory]);
+    setWbRateNormal(r.hourlyRateNormal);
+    setWbSheetMonths(r.sheetMonths);
+    setSelectedMonth(null);
+    setNewRate(r.hourlyRateNormal);
+    setRefMonth(defaultYm());
+    setApplyThisMonth(true);
   }
 
-  async function saveRateHistory() {
-    await daycloseApi.updateSettings({ hourlyRateHistory: rateHistory });
-    await reloadRates();
-    flash("Histórico de hora salvo. Projeções antigas recalculadas.");
+  function pickMonth(ym: string) {
+    setSelectedMonth(ym);
+    setRefMonth(ym);
+    setNewRate(rateForYearMonth(wbRates, ym, wbRateNormal));
+    setApplyThisMonth(true);
   }
 
-  async function addRateAdjustment() {
-    await daycloseApi.updateSettings({
+  async function saveWbRateHistory(wbId: number) {
+    await daycloseApi.updateWorkbookHourlyRates(wbId, { hourlyRateHistory: wbRates });
+    flash("Valor da hora salvo para esta planilha.");
+  }
+
+  async function addWbRateAdjustment(wbId: number) {
+    await daycloseApi.updateWorkbookHourlyRates(wbId, {
       newHourlyRate: { rate: newRate, referenceMonth: refMonth, applyThisMonth },
     });
-    await reloadRates();
-    flash(
-      applyThisMonth
-        ? `Reajuste R$ ${newRate} valendo desde ${refMonth}.`
-        : `Reajuste R$ ${newRate} a partir do mês seguinte a ${refMonth}.`,
-    );
-  }
-
-  function updateHistoryRow(index: number, patch: Partial<HourlyRateEntry>) {
-    setRateHistory((rows) => rows.map((r, i) => (i === index ? { ...r, ...patch } : r)));
-  }
-
-  function removeHistoryRow(index: number) {
-    setRateHistory((rows) => rows.filter((_, i) => i !== index));
+    const r = await daycloseApi.workbookHourlyRates(wbId);
+    setWbRates(r.hourlyRateHistory);
+    setWbRateNormal(r.hourlyRateNormal);
+    setNewRate(rateForYearMonth(r.hourlyRateHistory, refMonth, r.hourlyRateNormal));
+    flash(applyThisMonth ? `R$/h salvo a partir de ${refMonth}.` : `R$/h vale a partir do mês após ${refMonth}.`);
   }
 
   async function poll() {
@@ -149,15 +166,6 @@ export default function SettingsPage() {
           }`}
         >
           NF &amp; projetos
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("hora")}
-          className={`px-4 py-2 rounded-xl text-sm font-bold ${
-            tab === "hora" ? "bg-[#F3E8FF] text-[#7C3AED]" : "text-gray-500"
-          }`}
-        >
-          Valor da hora
         </button>
         <button
           type="button"
@@ -241,101 +249,6 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {tab === "hora" && (
-        <div className="space-y-6">
-          <div className="rounded-3xl border border-violet-100 bg-white p-6 shadow-sm space-y-4">
-            <h2 className="font-black text-[#1E1B4B]">Novo reajuste</h2>
-            <p className="text-xs text-gray-500">
-              Por padrão o valor vale a partir do <strong>próximo</strong> mês (como na sua empresa). Marque a opção abaixo se o reajuste já vale no mês de referência.
-            </p>
-            <div className="grid sm:grid-cols-2 gap-4">
-              <label className="block text-sm font-semibold text-gray-500">
-                Valor hora (R$)
-                <input
-                  type="number"
-                  step="0.01"
-                  className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 font-bold"
-                  value={newRate}
-                  onChange={(e) => setNewRate(Number(e.target.value))}
-                />
-              </label>
-              <label className="block text-sm font-semibold text-gray-500">
-                Mês de referência
-                <input
-                  type="month"
-                  className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 font-bold"
-                  value={refMonth}
-                  onChange={(e) => setRefMonth(e.target.value)}
-                />
-              </label>
-            </div>
-            <label className="flex items-center gap-2 text-sm font-semibold text-gray-700">
-              <input
-                type="checkbox"
-                checked={applyThisMonth}
-                onChange={(e) => setApplyThisMonth(e.target.checked)}
-                className="rounded border-gray-300"
-              />
-              Reajuste já conta a partir deste mês
-            </label>
-            <button
-              type="button"
-              onClick={addRateAdjustment}
-              className="w-full rounded-2xl bg-[#7C3AED] text-white font-black py-3 hover:bg-[#6D28D9]"
-            >
-              Registrar reajuste
-            </button>
-          </div>
-
-          <div className="rounded-3xl border border-violet-100 bg-white p-6 shadow-sm space-y-4">
-            <h2 className="font-black text-[#1E1B4B]">Histórico (meses passados)</h2>
-            <p className="text-xs text-gray-500">
-              Edite o mês <code className="bg-gray-100 px-1 rounded">yyyy-MM</code> em que cada valor passou a valer. Use para corrigir meses antigos após reajuste semestral.
-            </p>
-            <ul className="space-y-3">
-              {rateHistory.map((row, index) => (
-                <li key={`${row.effectiveFrom}-${index}`} className="flex flex-wrap gap-2 items-center">
-                  <span className="text-xs font-bold text-gray-400 w-14">desde</span>
-                  <input
-                    type="month"
-                    className="rounded-xl border border-gray-200 px-2 py-1.5 text-sm font-bold"
-                    value={row.effectiveFrom}
-                    onChange={(e) => updateHistoryRow(index, { effectiveFrom: e.target.value })}
-                  />
-                  <input
-                    type="number"
-                    step="0.01"
-                    className="rounded-xl border border-gray-200 px-2 py-1.5 text-sm font-bold w-28"
-                    value={row.rate}
-                    onChange={(e) => updateHistoryRow(index, { rate: Number(e.target.value) })}
-                  />
-                  <span className="text-xs text-gray-500">R$/h</span>
-                  {rateHistory.length > 1 && (
-                    <button type="button" className="text-red-500 text-xs font-bold" onClick={() => removeHistoryRow(index)}>
-                      remover
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-            <button
-              type="button"
-              onClick={() => setRateHistory([...rateHistory, { effectiveFrom: defaultYm(), rate: newRate }])}
-              className="text-sm font-bold text-[#7C3AED]"
-            >
-              + Adicionar linha
-            </button>
-            <button
-              type="button"
-              onClick={saveRateHistory}
-              className="w-full rounded-2xl border-2 border-[#7C3AED] text-[#7C3AED] font-black py-3 hover:bg-[#F3E8FF]"
-            >
-              Salvar histórico
-            </button>
-          </div>
-        </div>
-      )}
-
       {tab === "sharepoint" && (
         <div className="space-y-6">
           <div className="rounded-3xl border border-violet-100 bg-white p-6 shadow-sm space-y-4">
@@ -366,45 +279,171 @@ export default function SettingsPage() {
           </div>
 
           <ul className="space-y-3">
-            {workbooks.map((wb) => (
-              <li
-                key={wb.id}
-                className="rounded-2xl border border-violet-100 bg-white p-4 flex flex-col sm:flex-row sm:items-center gap-3"
-              >
-                <div className="flex-1 min-w-0">
-                  <p className="font-black text-[#1E1B4B] truncate">{wb.title}</p>
-                  <p className="text-xs text-gray-400">{wb.months.length} meses no menu</p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => refreshSheets(wb.id)}
-                    className="rounded-xl border border-gray-200 px-3 py-2 text-xs font-bold text-gray-600"
-                  >
-                    Atualizar abas
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => importWorkbook(wb.id, wb.title)}
-                    disabled={importingId === wb.id}
-                    className="inline-flex items-center gap-1 rounded-xl border border-violet-200 px-3 py-2 text-xs font-bold text-[#7C3AED] hover:bg-[#F3E8FF] disabled:opacity-50"
-                  >
-                    <CloudDownload size={14} />
-                    {importingId === wb.id ? "Importando…" : "Importar"}
-                  </button>
-                  {wb.id !== 1 && (
+            {workbooks.map((wb) => {
+              const open = expandedWb === wb.id;
+              const months = open && wbSheetMonths.length ? wbSheetMonths : wb.months.map((m) => m.yearMonth);
+              return (
+                <li key={wb.id} className="rounded-2xl border border-violet-100 bg-white overflow-hidden">
+                  <div className="p-4 flex flex-col sm:flex-row sm:items-center gap-3">
                     <button
                       type="button"
-                      onClick={() => removeWorkbook(wb.id, wb.title)}
-                      className="rounded-xl border border-red-100 px-3 py-2 text-red-600"
-                      aria-label="Remover"
+                      className="flex-1 min-w-0 text-left"
+                      onClick={() => toggleWorkbookPanel(wb.id)}
                     >
-                      <Trash2 size={14} />
+                      <p className="font-black text-[#1E1B4B] truncate">{wb.title}</p>
+                      <p className="text-xs text-gray-400">
+                        {wb.months.length} meses no menu · clique para {open ? "fechar" : "meses e valor da hora"}
+                      </p>
                     </button>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => refreshSheets(wb.id)}
+                        className="rounded-xl border border-gray-200 px-3 py-2 text-xs font-bold text-gray-600"
+                      >
+                        Atualizar abas
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => importWorkbook(wb.id, wb.title)}
+                        disabled={importingId === wb.id}
+                        className="inline-flex items-center gap-1 rounded-xl border border-violet-200 px-3 py-2 text-xs font-bold text-[#7C3AED] hover:bg-[#F3E8FF] disabled:opacity-50"
+                      >
+                        <CloudDownload size={14} />
+                        {importingId === wb.id ? "Importando…" : "Importar"}
+                      </button>
+                      {wb.id !== 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeWorkbook(wb.id, wb.title)}
+                          className="rounded-xl border border-red-100 px-3 py-2 text-red-600"
+                          aria-label="Remover"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {open && (
+                    <div className="border-t border-violet-50 px-4 pb-4 pt-3 space-y-4 bg-[#FAFAFF]">
+                      <div>
+                        <p className="text-xs font-bold uppercase text-gray-400 mb-2">Meses da planilha</p>
+                        <p className="text-[11px] text-gray-500 mb-2">Clique no mês para ver ou alterar o R$/h daquele período.</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {months.map((ym) => {
+                            const rate = rateForYearMonth(wbRates, ym, wbRateNormal);
+                            const active = selectedMonth === ym;
+                            return (
+                              <button
+                                key={ym}
+                                type="button"
+                                onClick={() => pickMonth(ym)}
+                                className={`text-xs font-bold rounded-lg border px-2.5 py-1.5 text-left transition-colors ${
+                                  active
+                                    ? "border-[#7C3AED] bg-[#EDE9FE] text-[#5B21B6] ring-2 ring-[#C4B5FD]"
+                                    : "bg-white border-violet-100 text-[#5B21B6] hover:bg-[#F5F3FF]"
+                                }`}
+                              >
+                                <span className="block">{ym}</span>
+                                <span className={`block text-[10px] font-semibold ${active ? "text-[#7C3AED]" : "text-gray-400"}`}>
+                                  {rate} R$/h
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      {selectedMonth ? (
+                        <div className="rounded-2xl border-2 border-[#7C3AED] bg-white p-4 space-y-3 shadow-sm">
+                          <main>
+                            <p className="text-sm font-black text-[#1E1B4B]">Mês {selectedMonth}</p>
+                            <p className="text-[11px] text-gray-500 mt-0.5">
+                              Vale neste mês e nos seguintes, até outro reajuste com data diferente.
+                            </p>
+                          </main>
+                          <label className="text-xs font-semibold text-gray-500 block">
+                            Valor da hora (R$/h)
+                            <input
+                              type="number"
+                              step="0.01"
+                              autoFocus
+                              className="mt-1 w-full rounded-xl border border-gray-200 px-2 py-2.5 font-bold text-lg"
+                              value={newRate}
+                              onChange={(e) => setNewRate(Number(e.target.value))}
+                            />
+                          </label>
+                          <label className="flex items-center gap-2 text-xs font-semibold text-gray-700">
+                            <input
+                              type="checkbox"
+                              checked={applyThisMonth}
+                              onChange={(e) => setApplyThisMonth(e.target.checked)}
+                            />
+                            Conta a partir de {selectedMonth} (desmarque para valer só do mês seguinte)
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => addWbRateAdjustment(wb.id)}
+                            className="w-full rounded-xl bg-[#7C3AED] text-white text-sm font-black py-2.5"
+                          >
+                            Salvar para {selectedMonth}
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="text-xs text-gray-400 italic rounded-xl border border-dashed border-violet-100 px-3 py-4 text-center">
+                          Selecione um mês acima para ajustar o valor da hora.
+                        </p>
+                      )}
+                      <details className="rounded-2xl border border-violet-100 bg-white overflow-hidden">
+                        <summary className="cursor-pointer px-4 py-3 text-xs font-bold text-gray-600 hover:bg-[#FAFAFF]">
+                          Histórico completo (correção manual)
+                        </summary>
+                        <div className="border-t border-violet-50 px-4 pb-4 pt-3 space-y-2">
+                          <p className="text-[11px] text-gray-500">Desde qual mês cada R$/h passou a valer.</p>
+                          {wbRates.map((row, index) => (
+                            <div
+                              key={`${row.effectiveFrom}-${index}`}
+                              className={`flex flex-wrap gap-2 items-center rounded-lg px-1 py-0.5 ${
+                                selectedMonth === row.effectiveFrom ? "bg-[#F3E8FF]" : ""
+                              }`}
+                            >
+                              <span className="text-[10px] font-bold text-gray-400">desde</span>
+                              <input
+                                type="month"
+                                className="rounded-lg border px-2 py-1 text-xs font-bold"
+                                value={row.effectiveFrom}
+                                onChange={(e) =>
+                                  setWbRates((rows) =>
+                                    rows.map((r, i) => (i === index ? { ...r, effectiveFrom: e.target.value } : r)),
+                                  )
+                                }
+                              />
+                              <input
+                                type="number"
+                                step="0.01"
+                                className="rounded-lg border px-2 py-1 text-xs font-bold w-24"
+                                value={row.rate}
+                                onChange={(e) =>
+                                  setWbRates((rows) =>
+                                    rows.map((r, i) => (i === index ? { ...r, rate: Number(e.target.value) } : r)),
+                                  )
+                                }
+                              />
+                            </div>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => saveWbRateHistory(wb.id)}
+                            className="w-full rounded-xl border-2 border-[#7C3AED] text-[#7C3AED] text-sm font-black py-2"
+                          >
+                            Salvar histórico
+                          </button>
+                        </div>
+                      </details>
+                    </div>
                   )}
-                </div>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

@@ -1,30 +1,73 @@
 "use client";
 
-import { daycloseApi, type Dashboard } from "@/lib/api";
+import { daycloseApi, type DashboardMonthRow, type DashboardPayload } from "@/lib/api";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { setActiveWorkbookId } from "@/lib/workbookStorage";
 
 type Scope = "last3" | "last6" | "ytd";
+
+function filterMonths(all: DashboardMonthRow[], scope: Scope, year: number) {
+  const sorted = [...all].sort((a, b) => a.yearMonth.localeCompare(b.yearMonth));
+  if (scope === "last3") return sorted.slice(-3);
+  if (scope === "last6") return sorted.slice(-6);
+  return sorted.filter((m) => m.yearMonth.startsWith(`${year}-`));
+}
+
+function periodLabel(scope: Scope, year: number) {
+  if (scope === "last3") return "Últimos 3 meses";
+  if (scope === "last6") return "Últimos 6 meses";
+  return `Desde janeiro de ${year}`;
+}
 
 export default function DashboardPage() {
   const params = useParams();
   const workbookId = Number(params.workbookId);
   const [scope, setScope] = useState<Scope>("last3");
   const [year, setYear] = useState(new Date().getFullYear());
-  const [data, setData] = useState<Dashboard | null>(null);
+  const [data, setData] = useState<DashboardPayload | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
     if (!workbookId) return;
+    setActiveWorkbookId(workbookId);
     daycloseApi
-      .dashboard(workbookId, scope, year)
+      .dashboard(workbookId)
       .then(setData)
       .catch((e) => setErr(e instanceof Error ? e.message : "Erro"));
-  }, [workbookId, scope, year]);
+  }, [workbookId]);
+
+  const view = useMemo(() => {
+    if (!data) return null;
+    const months = filterMonths(data.allMonths, scope, year);
+    const periodTotalInvoice = months.reduce((s, m) => s + m.invoiceTotal, 0);
+    const periodTaskCount = months.reduce((s, m) => s + m.taskCount, 0);
+    const highestMonth =
+      months.length > 0 ? [...months].sort((a, b) => b.invoiceTotal - a.invoiceTotal)[0] : null;
+    const lowestMonth =
+      months.length > 1 ? [...months].sort((a, b) => a.invoiceTotal - b.invoiceTotal)[0] : null;
+    if (highestMonth && lowestMonth && highestMonth.invoiceTotal === lowestMonth.invoiceTotal)
+      return {
+        months,
+        periodTotalInvoice,
+        periodTaskCount,
+        highestMonth,
+        lowestMonth: null as DashboardMonthRow | null,
+        periodLabel: periodLabel(scope, year),
+      };
+    return {
+      months,
+      periodTotalInvoice,
+      periodTaskCount,
+      highestMonth,
+      lowestMonth,
+      periodLabel: periodLabel(scope, year),
+    };
+  }, [data, scope, year]);
 
   if (err) return <p className="text-red-600">{err}</p>;
-  if (!data) return <p className="text-gray-400">Carregando dashboard…</p>;
+  if (!data || !view) return <p className="text-gray-400">Carregando dashboard…</p>;
 
   const fmt = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -40,7 +83,6 @@ export default function DashboardPage() {
             className="rounded-xl border border-gray-200 px-3 py-2 text-sm font-bold disabled:opacity-40"
             value={year}
             disabled={scope !== "ytd"}
-            title={scope !== "ytd" ? "Ano vale só no filtro Desde janeiro" : undefined}
             onChange={(e) => setYear(Number(e.target.value))}
           >
             {[year, year - 1].map((y) => (
@@ -49,34 +91,25 @@ export default function DashboardPage() {
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            onClick={() => setScope("last3")}
-            className={`rounded-xl px-3 py-2 text-sm font-bold ${scope === "last3" ? "bg-[#7C3AED] text-white" : "border border-violet-200 text-[#7C3AED]"}`}
-          >
-            3 meses
-          </button>
-          <button
-            type="button"
-            onClick={() => setScope("last6")}
-            className={`rounded-xl px-3 py-2 text-sm font-bold ${scope === "last6" ? "bg-[#7C3AED] text-white" : "border border-violet-200 text-[#7C3AED]"}`}
-          >
-            6 meses
-          </button>
-          <button
-            type="button"
-            onClick={() => setScope("ytd")}
-            className={`rounded-xl px-3 py-2 text-sm font-bold ${scope === "ytd" ? "bg-[#7C3AED] text-white" : "border border-violet-200 text-[#7C3AED]"}`}
-          >
-            Desde janeiro
-          </button>
+          {(["last3", "last6", "ytd"] as const).map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setScope(s)}
+              className={`rounded-xl px-3 py-2 text-sm font-bold ${
+                scope === s ? "bg-[#7C3AED] text-white" : "border border-violet-200 text-[#7C3AED]"
+              }`}
+            >
+              {s === "last3" ? "3 meses" : s === "last6" ? "6 meses" : "Desde janeiro"}
+            </button>
+          ))}
         </div>
       </header>
 
       <section className="rounded-3xl border border-[#7C3AED]/20 bg-[#1E1B4B] text-white p-6 shadow-lg">
-        <p className="text-xs font-bold uppercase text-violet-300 mb-1">Total no período — {data.periodLabel}</p>
-        <p className="text-4xl font-black">{fmt(data.periodTotalInvoice)}</p>
-        <p className="text-sm text-violet-200 mt-2">{data.periodTaskCount} entregas no período</p>
+        <p className="text-xs font-bold uppercase text-violet-300 mb-1">Total no período — {view.periodLabel}</p>
+        <p className="text-4xl font-black">{fmt(view.periodTotalInvoice)}</p>
+        <p className="text-sm text-violet-200 mt-2">{view.periodTaskCount} entregas no período</p>
       </section>
 
       {data.currentMonth && (
@@ -95,21 +128,12 @@ export default function DashboardPage() {
         </section>
       )}
 
-      <UsageGrid months={data.months} fmt={fmt} workbookId={workbookId} />
+      <UsageGrid months={view.months} fmt={fmt} workbookId={workbookId} />
 
-      {(data.highestMonth || data.lowestMonth) && (
+      {(view.highestMonth || view.lowestMonth) && (
         <div className="grid sm:grid-cols-2 gap-4">
-          {data.highestMonth && (
-            <HighlightCard
-              label="Maior salário (NF)"
-              row={data.highestMonth}
-              tone="emerald"
-              fmt={fmt}
-            />
-          )}
-          {data.lowestMonth && (
-            <HighlightCard label="Menor salário (NF)" row={data.lowestMonth} tone="amber" fmt={fmt} />
-          )}
+          {view.highestMonth && <HighlightCard label="Maior salário (NF)" row={view.highestMonth} tone="emerald" fmt={fmt} />}
+          {view.lowestMonth && <HighlightCard label="Menor salário (NF)" row={view.lowestMonth} tone="amber" fmt={fmt} />}
         </div>
       )}
     </div>
@@ -121,7 +145,7 @@ function UsageGrid({
   fmt,
   workbookId,
 }: {
-  months: Dashboard["months"];
+  months: DashboardMonthRow[];
   fmt: (n: number) => string;
   workbookId: number;
 }) {
@@ -169,7 +193,7 @@ function HighlightCard({
   fmt,
 }: {
   label: string;
-  row: NonNullable<Dashboard["highestMonth"]>;
+  row: DashboardMonthRow;
   tone: "emerald" | "amber";
   fmt: (n: number) => string;
 }) {

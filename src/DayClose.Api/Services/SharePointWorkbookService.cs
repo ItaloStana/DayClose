@@ -57,11 +57,16 @@ public class SharePointWorkbookService(AppDbContext db, SharePointExcelService e
         if (string.IsNullOrEmpty(trimmedTitle))
             throw new InvalidOperationException("Informe um nome para a planilha.");
 
+        var settings = await db.Settings.AsNoTracking().FirstAsync(ct);
         var wb = new SharePointWorkbook
         {
             Title = trimmedTitle,
             DownloadUrl = download,
             ShareUrl = share,
+            HourlyRateNormal = settings.HourlyRateNormal,
+            HourlyRateHistoryJson = settings.HourlyRateHistoryJson is { Length: > 2 }
+                ? settings.HourlyRateHistoryJson
+                : HourlyRateHelper.Serialize([new HourlyRateHelper.Entry("2000-01", settings.HourlyRateNormal)]),
             UpdatedAt = DateTimeOffset.UtcNow,
         };
         db.SharePointWorkbooks.Add(wb);
