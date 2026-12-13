@@ -54,9 +54,25 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 builder.Services.AddAuthorization();
 
 var corsOrigins = builder.Configuration["DAYCLOSE_CORS_ORIGINS"]?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-    ?? ["http://localhost:3000"];
+    ?? [];
+if (corsOrigins.Length == 0)
+    corsOrigins = ["http://localhost:3000"];
+var corsSet = new HashSet<string>(corsOrigins, StringComparer.OrdinalIgnoreCase);
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
-    p.WithOrigins(corsOrigins).AllowAnyHeader().AllowAnyMethod()));
+    p.SetIsOriginAllowed(origin =>
+    {
+        if (string.IsNullOrWhiteSpace(origin))
+            return false;
+        if (corsSet.Contains(origin))
+            return true;
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+            return false;
+        if (uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return uri.Host.EndsWith(".vercel.app", StringComparison.OrdinalIgnoreCase);
+    })
+    .AllowAnyHeader()
+    .AllowAnyMethod()));
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
