@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DayClose</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header>
+    <h1>DayClose</h1>
+    <p class="sub">Feche o dia: ponto → ADO → resumo → SharePoint (manual)</p>
+  </header>
+
+  <main>
+    <section class="card" id="banner" hidden>
+      <strong>Resumo do dia</strong> — confira antes de enviar à planilha.
+    </section>
+
+    <section class="card">
+      <h2>Expediente</h2>
+      <label>Data <input type="date" id="workDate" /></label>
+      <div class="row">
+        <label>Início <input type="time" id="startTime" /></label>
+        <label>Fim <input type="time" id="endTime" /></label>
+      </div>
+      <p class="hint">Almoço padrão 12:00–13:00 (descontado automaticamente).</p>
+      <button type="button" id="btnSave">Salvar horários</button>
+      <p id="saveMsg" class="msg"></p>
+    </section>
+
+    <section class="card" id="summaryCard">
+      <h2>Resumo diário</h2>
+      <dl class="metrics">
+        <div><dt>Horas ponto (P)</dt><dd id="mPunch">—</dd></div>
+        <div><dt>Soma Completed Work</dt><dd id="mCw">—</dd></div>
+        <div><dt>Gap (ponto − CW)</dt><dd id="mGap">—</dd></div>
+      </dl>
+      <p class="note" id="shareNote"></p>
+      <h3>Tasks / bugs fechados (ADO)</h3>
+      <ul id="itemList"></ul>
+      <p><strong>Coluna V sugerida:</strong> <code id="suggestedV"></code></p>
+      <label>IDs extras para V (opcional)
+        <input type="text" id="extraIds" placeholder="ex: 26359, 26085" />
+      </label>
+      <button type="button" id="btnSharepoint" class="primary">Enviar para SharePoint</button>
+      <p id="spMsg" class="msg"></p>
+    </section>
+
+    <section class="card muted">
+      <button type="button" id="btnPoll">Atualizar ADO agora</button>
+      <span id="pollMsg"></span>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
