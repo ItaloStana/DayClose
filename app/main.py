@@ -70,15 +70,18 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="DayClose", lifespan=lifespan)
 app.add_middleware(SessionMiddleware, secret_key=SESSION_SECRET, https_only=bool(__import__("os").environ.get("PORT")))
-if CORS_ORIGINS:
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=CORS_ORIGINS,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-    log.info("CORS origins: %s", CORS_ORIGINS)
+_cors_list = list(CORS_ORIGINS)
+if not any(o.endswith(".vercel.app") for o in _cors_list):
+    _cors_list.append("https://day-close.vercel.app")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"https://.*\.vercel\.app",
+    allow_origins=_cors_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+log.info("CORS origins: %s (+ *.vercel.app)", _cors_list)
 
 static_dir = ROOT / "static"
 
