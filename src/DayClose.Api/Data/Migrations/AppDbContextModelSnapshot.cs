@@ -37,6 +37,10 @@ namespace DayClose.Api.Data.Migrations
                     b.Property<decimal>("FixedExpenses")
                         .HasColumnType("numeric");
 
+                    b.Property<string>("HourlyRateHistoryJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<decimal>("HourlyRateNormal")
                         .HasColumnType("numeric");
 
@@ -63,6 +67,7 @@ namespace DayClose.Api.Data.Migrations
                             Id = 1,
                             DefaultProject = "Implantação",
                             FixedExpenses = 150m,
+                            HourlyRateHistoryJson = "[]",
                             HourlyRateNormal = 22m,
                             NfTaxPercent = 0m,
                             ProjectPresetsJson = "[\"Implantação\"]"

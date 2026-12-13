@@ -1,14 +1,22 @@
 "use client";
 
-import { daycloseApi, type WorkbookSidebar } from "@/lib/api";
+import { daycloseApi, type HourlyRateEntry, type WorkbookSidebar } from "@/lib/api";
 import { useEffect, useState } from "react";
 import { CloudDownload, Trash2 } from "lucide-react";
 
-type Tab = "geral" | "sharepoint";
+type Tab = "geral" | "hora" | "sharepoint";
+
+function defaultYm() {
+  const n = new Date();
+  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}`;
+}
 
 export default function SettingsPage() {
   const [tab, setTab] = useState<Tab>("geral");
-  const [rate, setRate] = useState(22);
+  const [rateHistory, setRateHistory] = useState<HourlyRateEntry[]>([]);
+  const [newRate, setNewRate] = useState(22);
+  const [refMonth, setRefMonth] = useState(defaultYm);
+  const [applyThisMonth, setApplyThisMonth] = useState(false);
   const [expenses, setExpenses] = useState(150);
   const [nfPct, setNfPct] = useState(0);
   const [presets, setPresets] = useState<string[]>(["Implantação"]);
@@ -26,7 +34,8 @@ export default function SettingsPage() {
 
   useEffect(() => {
     daycloseApi.settings().then((s) => {
-      setRate(s.hourlyRateNormal);
+      setNewRate(s.hourlyRateNormal);
+      setRateHistory(s.hourlyRateHistory?.length ? [...s.hourlyRateHistory] : [{ effectiveFrom: "2000-01", rate: s.hourlyRateNormal }]);
       setExpenses(s.fixedExpenses);
       setNfPct(s.nfTaxPercent ?? 0);
       setPresets(s.projectPresets?.length ? s.projectPresets : [s.defaultProject]);
@@ -47,12 +56,43 @@ export default function SettingsPage() {
 
   async function save() {
     await daycloseApi.updateSettings({
-      hourlyRateNormal: rate,
       fixedExpenses: expenses,
       nfTaxPercent: nfPct,
       projectPresets: presets,
     });
     flash("Salvo.");
+  }
+
+  async function reloadRates() {
+    const s = await daycloseApi.settings();
+    setNewRate(s.hourlyRateNormal);
+    setRateHistory(s.hourlyRateHistory ?? []);
+  }
+
+  async function saveRateHistory() {
+    await daycloseApi.updateSettings({ hourlyRateHistory: rateHistory });
+    await reloadRates();
+    flash("Histórico de hora salvo. Projeções antigas recalculadas.");
+  }
+
+  async function addRateAdjustment() {
+    await daycloseApi.updateSettings({
+      newHourlyRate: { rate: newRate, referenceMonth: refMonth, applyThisMonth },
+    });
+    await reloadRates();
+    flash(
+      applyThisMonth
+        ? `Reajuste R$ ${newRate} valendo desde ${refMonth}.`
+        : `Reajuste R$ ${newRate} a partir do mês seguinte a ${refMonth}.`,
+    );
+  }
+
+  function updateHistoryRow(index: number, patch: Partial<HourlyRateEntry>) {
+    setRateHistory((rows) => rows.map((r, i) => (i === index ? { ...r, ...patch } : r)));
+  }
+
+  function removeHistoryRow(index: number) {
+    setRateHistory((rows) => rows.filter((_, i) => i !== index));
   }
 
   async function poll() {
@@ -112,6 +152,15 @@ export default function SettingsPage() {
         </button>
         <button
           type="button"
+          onClick={() => setTab("hora")}
+          className={`px-4 py-2 rounded-xl text-sm font-bold ${
+            tab === "hora" ? "bg-[#F3E8FF] text-[#7C3AED]" : "text-gray-500"
+          }`}
+        >
+          Valor da hora
+        </button>
+        <button
+          type="button"
           onClick={() => setTab("sharepoint")}
           className={`px-4 py-2 rounded-xl text-sm font-bold ${
             tab === "sharepoint" ? "bg-[#F3E8FF] text-[#7C3AED]" : "text-gray-500"
@@ -123,16 +172,6 @@ export default function SettingsPage() {
 
       {tab === "geral" && (
         <div className="rounded-3xl border border-violet-100 bg-white p-6 shadow-sm space-y-4">
-          <label className="block text-sm font-semibold text-gray-500">
-            Hora normal (R$)
-            <input
-              type="number"
-              step="0.01"
-              className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 font-bold"
-              value={rate}
-              onChange={(e) => setRate(Number(e.target.value))}
-            />
-          </label>
           <label className="block text-sm font-semibold text-gray-500">
             Percentual pago na NF (%)
             <input
@@ -176,7 +215,7 @@ export default function SettingsPage() {
             </button>
           </div>
           <label className="block text-sm font-semibold text-gray-500">
-            Despesas reembolsáveis na NF (R$)
+            Ajuda de custo na NF (R$)
             <input
               type="number"
               step="0.01"
@@ -199,6 +238,101 @@ export default function SettingsPage() {
           >
             Poll ADO agora
           </button>
+        </div>
+      )}
+
+      {tab === "hora" && (
+        <div className="space-y-6">
+          <div className="rounded-3xl border border-violet-100 bg-white p-6 shadow-sm space-y-4">
+            <h2 className="font-black text-[#1E1B4B]">Novo reajuste</h2>
+            <p className="text-xs text-gray-500">
+              Por padrão o valor vale a partir do <strong>próximo</strong> mês (como na sua empresa). Marque a opção abaixo se o reajuste já vale no mês de referência.
+            </p>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <label className="block text-sm font-semibold text-gray-500">
+                Valor hora (R$)
+                <input
+                  type="number"
+                  step="0.01"
+                  className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 font-bold"
+                  value={newRate}
+                  onChange={(e) => setNewRate(Number(e.target.value))}
+                />
+              </label>
+              <label className="block text-sm font-semibold text-gray-500">
+                Mês de referência
+                <input
+                  type="month"
+                  className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 font-bold"
+                  value={refMonth}
+                  onChange={(e) => setRefMonth(e.target.value)}
+                />
+              </label>
+            </div>
+            <label className="flex items-center gap-2 text-sm font-semibold text-gray-700">
+              <input
+                type="checkbox"
+                checked={applyThisMonth}
+                onChange={(e) => setApplyThisMonth(e.target.checked)}
+                className="rounded border-gray-300"
+              />
+              Reajuste já conta a partir deste mês
+            </label>
+            <button
+              type="button"
+              onClick={addRateAdjustment}
+              className="w-full rounded-2xl bg-[#7C3AED] text-white font-black py-3 hover:bg-[#6D28D9]"
+            >
+              Registrar reajuste
+            </button>
+          </div>
+
+          <div className="rounded-3xl border border-violet-100 bg-white p-6 shadow-sm space-y-4">
+            <h2 className="font-black text-[#1E1B4B]">Histórico (meses passados)</h2>
+            <p className="text-xs text-gray-500">
+              Edite o mês <code className="bg-gray-100 px-1 rounded">yyyy-MM</code> em que cada valor passou a valer. Use para corrigir meses antigos após reajuste semestral.
+            </p>
+            <ul className="space-y-3">
+              {rateHistory.map((row, index) => (
+                <li key={`${row.effectiveFrom}-${index}`} className="flex flex-wrap gap-2 items-center">
+                  <span className="text-xs font-bold text-gray-400 w-14">desde</span>
+                  <input
+                    type="month"
+                    className="rounded-xl border border-gray-200 px-2 py-1.5 text-sm font-bold"
+                    value={row.effectiveFrom}
+                    onChange={(e) => updateHistoryRow(index, { effectiveFrom: e.target.value })}
+                  />
+                  <input
+                    type="number"
+                    step="0.01"
+                    className="rounded-xl border border-gray-200 px-2 py-1.5 text-sm font-bold w-28"
+                    value={row.rate}
+                    onChange={(e) => updateHistoryRow(index, { rate: Number(e.target.value) })}
+                  />
+                  <span className="text-xs text-gray-500">R$/h</span>
+                  {rateHistory.length > 1 && (
+                    <button type="button" className="text-red-500 text-xs font-bold" onClick={() => removeHistoryRow(index)}>
+                      remover
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              onClick={() => setRateHistory([...rateHistory, { effectiveFrom: defaultYm(), rate: newRate }])}
+              className="text-sm font-bold text-[#7C3AED]"
+            >
+              + Adicionar linha
+            </button>
+            <button
+              type="button"
+              onClick={saveRateHistory}
+              className="w-full rounded-2xl border-2 border-[#7C3AED] text-[#7C3AED] font-black py-3 hover:bg-[#F3E8FF]"
+            >
+              Salvar histórico
+            </button>
+          </div>
         </div>
       )}
 

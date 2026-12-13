@@ -9,9 +9,11 @@ import { useState } from "react";
 
 export function Sidebar({ workbooks }: { workbooks: WorkbookSidebar[] }) {
   const pathname = usePathname();
-  const match = pathname.match(/\/w\/(\d+)\/month\/([\d-]+)/);
-  const activeWorkbookId = match ? Number(match[1]) : workbooks[0]?.id;
-  const activeYm = match?.[2];
+  const wbMatch = pathname.match(/\/w\/(\d+)/);
+  const activeWorkbookId = wbMatch ? Number(wbMatch[1]) : workbooks[0]?.id;
+  const monthMatch = pathname.match(/\/month\/([\d-]+)/);
+  const activeYm = monthMatch?.[2];
+  const dashboardActive = pathname.includes("/dashboard");
   const [openIds, setOpenIds] = useState<Set<number>>(() => {
     const s = new Set<number>();
     if (activeWorkbookId) s.add(activeWorkbookId);
@@ -50,30 +52,32 @@ export function Sidebar({ workbooks }: { workbooks: WorkbookSidebar[] }) {
         )}
         {workbooks.map((wb) => {
           const open = openIds.has(wb.id);
+          const isDash = dashboardActive && activeWorkbookId === wb.id;
           return (
-            <div key={wb.id} className="rounded-xl border border-violet-50">
+            <div key={wb.id} className="rounded-xl border border-violet-50 overflow-hidden">
               <button
                 type="button"
                 onClick={() => toggle(wb.id)}
-                className="w-full flex items-center gap-2 px-3 py-2 text-left text-[#1E1B4B] hover:bg-[#FAF5FF] rounded-xl"
+                className="w-full flex items-center gap-2 px-3 py-2 text-left text-[#1E1B4B] hover:bg-[#FAF5FF]"
               >
                 {open ? <ChevronDown size={16} className="text-[#7C3AED]" /> : <ChevronRight size={16} />}
                 <FileSpreadsheet size={16} className="text-[#7C3AED] shrink-0" />
                 <span className="truncate font-bold">{wb.title}</span>
               </button>
               {open && (
-                <div className="pb-2 px-1 flex flex-col gap-0.5">
+                <div className="pb-2 px-2 flex flex-col gap-2">
                   <Link
                     href={`/w/${wb.id}/dashboard`}
-                    className={`flex items-center gap-2 rounded-lg px-3 py-1.5 ml-5 text-xs font-bold transition ${
-                      pathname.includes(`/w/${wb.id}/dashboard`)
-                        ? "bg-[#EDE9FE] text-[#7C3AED]"
-                        : "text-gray-600 hover:bg-gray-50"
+                    className={`flex items-center gap-3 rounded-2xl px-4 py-3 font-black transition shadow-sm ${
+                      isDash
+                        ? "bg-gradient-to-r from-[#7C3AED] to-[#5B21B6] text-white shadow-violet-200"
+                        : "bg-[#F3E8FF] text-[#5B21B6] hover:bg-[#EDE9FE] border border-violet-200"
                     }`}
                   >
-                    <LayoutDashboard size={14} />
-                    Dashboard
+                    <LayoutDashboard size={22} className="shrink-0" />
+                    <span className="text-base tracking-tight">Dashboard</span>
                   </Link>
+                  <p className="text-[10px] font-bold uppercase text-gray-400 px-2 pt-1">Meses</p>
                   {wb.months.length === 0 && (
                     <p className="text-[11px] text-gray-400 px-3 py-1">Sem abas yyyy-MM detectadas.</p>
                   )}
@@ -84,7 +88,7 @@ export function Sidebar({ workbooks }: { workbooks: WorkbookSidebar[] }) {
                       <Link
                         key={m.yearMonth}
                         href={href}
-                        className={`flex items-center justify-between rounded-lg px-3 py-1.5 ml-5 transition ${
+                        className={`flex items-center justify-between rounded-lg px-3 py-1.5 ml-1 transition ${
                           active ? "bg-[#F3E8FF] text-[#7C3AED]" : "text-gray-600 hover:bg-gray-50"
                         }`}
                       >

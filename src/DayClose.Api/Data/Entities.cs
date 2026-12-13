@@ -4,6 +4,9 @@ public class AppSettings
 {
     public int Id { get; set; } = 1;
     public decimal HourlyRateNormal { get; set; } = 22m;
+    /// <summary>Reajustes: [{\"effectiveFrom\":\"2026-01\",\"rate\":24}] — vale do mês em diante até o próximo.</summary>
+    public string HourlyRateHistoryJson { get; set; } = "[]";
+    /// <summary>Ajuda de custo fixa somada na NF (R$).</summary>
     public decimal FixedExpenses { get; set; } = 150m;
     /// <summary>Percentual retido/pago na NF (0–100), aplicado sobre serviços.</summary>
     public decimal NfTaxPercent { get; set; }

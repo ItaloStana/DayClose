@@ -19,11 +19,13 @@ public class MonthSummaryService(AppDbContext db, AdoClient ado, ILogger<MonthSu
             .ToListAsync(ct);
 
         var settings = await db.Settings.AsNoTracking().FirstAsync(ct);
+        var rateHistory = HourlyRateHelper.Parse(settings);
+        var hourly = HourlyRateHelper.RateForYearMonth(rateHistory, yearMonth, settings.HourlyRateNormal);
         var buckets = BuildBuckets(days);
         var allIds = buckets.SelectMany(b => b.Ids).Distinct().ToList();
         var meta = await LoadAdoMetaOrEmptyAsync(yearMonth, allIds, ct);
         var forecast = PaymentCalculator.Calculate(
-            buckets, meta, settings.HourlyRateNormal, settings.FixedExpenses, settings.NfTaxPercent);
+            buckets, meta, hourly, settings.FixedExpenses, settings.NfTaxPercent);
 
         var taskCount = days
             .SelectMany(d => TimeHelpers.ParseWiIds(d.SharePointIds).Concat(d.ClosedItems.Select(c => c.WiId)))

@@ -15,7 +15,7 @@ export function ForecastCard({ forecast }: { forecast: MonthForecast }) {
             − {forecast.nfTaxPercent}% NF (R$ {forecast.nfTaxAmount.toFixed(2)})
           </>
         )}{" "}
-        + despesas R$ {forecast.fixedExpenses.toFixed(2)}
+        + ajuda de custo R$ {forecast.fixedExpenses.toFixed(2)}
       </p>
       <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
         <div>

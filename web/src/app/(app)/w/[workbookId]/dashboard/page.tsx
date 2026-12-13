@@ -64,6 +64,12 @@ export default function DashboardPage() {
         </div>
       </header>
 
+      <section className="rounded-3xl border border-[#7C3AED]/20 bg-[#1E1B4B] text-white p-6 shadow-lg">
+        <p className="text-xs font-bold uppercase text-violet-300 mb-1">Total acumulado em {data.year}</p>
+        <p className="text-4xl font-black">{fmt(data.yearTotalInvoice)}</p>
+        <p className="text-sm text-violet-200 mt-2">{data.yearTaskCount} entregas no ano (soma dos meses)</p>
+      </section>
+
       {data.currentMonth && (
         <section className="rounded-3xl border-2 border-[#7C3AED]/30 bg-gradient-to-br from-[#F3E8FF] to-white p-6 shadow-sm">
           <p className="text-xs font-bold uppercase text-[#7C3AED] mb-1">Mês vigente ({data.currentMonth.yearMonth})</p>
@@ -121,6 +127,7 @@ function UsageGrid({
             <th className="px-4 py-3">Mês</th>
             <th className="px-4 py-3">NF (R$)</th>
             <th className="px-4 py-3">Horas</th>
+            <th className="px-4 py-3">R$/h</th>
             <th className="px-4 py-3">Entregas</th>
           </tr>
         </thead>
@@ -134,6 +141,9 @@ function UsageGrid({
               </td>
               <td className="px-4 py-3 font-black">{fmt(m.invoiceTotal)}</td>
               <td className="px-4 py-3">{m.hoursText}</td>
+              <td className="px-4 py-3 text-gray-600">
+                {m.hourlyRate.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
+              </td>
               <td className="px-4 py-3 font-semibold text-[#5B21B6]">{m.taskCount}</td>
             </tr>
           ))}

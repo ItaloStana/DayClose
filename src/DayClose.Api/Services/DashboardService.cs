@@ -27,29 +27,43 @@ public class DashboardService(AppDbContext db, MonthSummaryService months)
                 .ToListAsync(ct);
         }
 
+        var yearMonthsAll = sheetMonths
+            .Where(m => m.StartsWith($"{y}-", StringComparison.Ordinal))
+            .Union(
+                await db.WorkDays.AsNoTracking()
+                    .Where(d => d.SharePointWorkbookId == workbookId && d.WorkDate.Year == y)
+                    .Select(d => $"{d.WorkDate.Year:D4}-{d.WorkDate.Month:D2}")
+                    .ToListAsync(ct))
+            .Distinct()
+            .OrderBy(m => m)
+            .ToList();
+
         if (string.Equals(scope, "last3", StringComparison.OrdinalIgnoreCase))
-            candidates = candidates.Take(3).OrderBy(m => m).ToList();
+        {
+            var recent = yearMonthsAll.OrderByDescending(m => m).Take(3).OrderBy(m => m).ToList();
+            candidates = recent;
+        }
         else
-            candidates = candidates.OrderBy(m => m).ToList();
+            candidates = yearMonthsAll;
 
         var rows = new List<DashboardMonthRow>();
         foreach (var ym in candidates)
+            rows.Add(await BuildRowAsync(workbookId, ym, ct));
+
+        decimal yearTotal = 0;
+        var yearTasks = 0;
+        foreach (var ym in yearMonthsAll)
         {
-            var (forecast, taskCount, hoursDecimal) = await months.ComputeMonthMetricsAsync(workbookId, ym, ct);
-            rows.Add(new DashboardMonthRow(
-                ym,
-                forecast.InvoiceTotal,
-                forecast.TotalHoursText,
-                hoursDecimal,
-                taskCount));
+            var (forecast, taskCount, _) = await months.ComputeMonthMetricsAsync(workbookId, ym, ct);
+            yearTotal += forecast.InvoiceTotal;
+            yearTasks += taskCount;
         }
 
         var nowYm = $"{DateTime.Now.Year:D4}-{DateTime.Now.Month:D2}";
         DashboardMonthRow? current = null;
         if (workbookId > 0)
         {
-            var (f, tasks, hrs) = await months.ComputeMonthMetricsAsync(workbookId, nowYm, ct);
-            current = new DashboardMonthRow(nowYm, f.InvoiceTotal, f.TotalHoursText, hrs, tasks);
+            current = await BuildRowAsync(workbookId, nowYm, ct);
         }
 
         DashboardMonthRow? highest = null;
@@ -62,7 +76,16 @@ public class DashboardService(AppDbContext db, MonthSummaryService months)
                 lowest = null;
         }
 
-        return new DashboardDto(y, scope, wb.Title, current, rows, highest, lowest);
+        return new DashboardDto(y, scope, wb.Title, current, rows, highest, lowest, yearTotal, yearTasks);
+    }
+
+    async Task<DashboardMonthRow> BuildRowAsync(int workbookId, string ym, CancellationToken ct)
+    {
+        var (forecast, taskCount, hoursDecimal) = await months.ComputeMonthMetricsAsync(workbookId, ym, ct);
+        var settings = await db.Settings.AsNoTracking().FirstAsync(ct);
+        var history = HourlyRateHelper.Parse(settings);
+        var rate = HourlyRateHelper.RateForYearMonth(history, ym, settings.HourlyRateNormal);
+        return new DashboardMonthRow(ym, forecast.InvoiceTotal, forecast.TotalHoursText, hoursDecimal, taskCount, rate);
     }
 }
 
@@ -71,7 +94,8 @@ public record DashboardMonthRow(
     decimal InvoiceTotal,
     string HoursText,
     decimal HoursDecimal,
-    int TaskCount);
+    int TaskCount,
+    decimal HourlyRate);
 
 public record DashboardDto(
     int Year,
@@ -80,4 +104,6 @@ public record DashboardDto(
     DashboardMonthRow? CurrentMonth,
     IReadOnlyList<DashboardMonthRow> Months,
     DashboardMonthRow? HighestMonth,
-    DashboardMonthRow? LowestMonth);
+    DashboardMonthRow? LowestMonth,
+    decimal YearTotalInvoice,
+    int YearTaskCount);

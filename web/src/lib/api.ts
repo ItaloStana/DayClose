@@ -110,6 +110,7 @@ export type DashboardMonthRow = {
   hoursText: string;
   hoursDecimal: number;
   taskCount: number;
+  hourlyRate: number;
 };
 
 export type Dashboard = {
@@ -120,7 +121,11 @@ export type Dashboard = {
   months: DashboardMonthRow[];
   highestMonth: DashboardMonthRow | null;
   lowestMonth: DashboardMonthRow | null;
+  yearTotalInvoice: number;
+  yearTaskCount: number;
 };
+
+export type HourlyRateEntry = { effectiveFrom: string; rate: number };
 
 export type SharePointWorkbookCreate = {
   id: number;
@@ -174,6 +179,7 @@ export const daycloseApi = {
   settings: () =>
     api<{
       hourlyRateNormal: number;
+      hourlyRateHistory: HourlyRateEntry[];
       fixedExpenses: number;
       nfTaxPercent: number;
       defaultProject: string;
@@ -181,6 +187,8 @@ export const daycloseApi = {
     }>("/api/settings"),
   updateSettings: (body: {
     hourlyRateNormal?: number;
+    hourlyRateHistory?: HourlyRateEntry[];
+    newHourlyRate?: { rate: number; referenceMonth?: string; applyThisMonth: boolean };
     fixedExpenses?: number;
     nfTaxPercent?: number;
     projectPresets?: string[];

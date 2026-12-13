@@ -119,7 +119,7 @@ public static class PaymentCalculator
         var halfYText = TimeHelpers.FormatHours(hHalfY);
         var taxLine = pct > 0 ? $" − {pct:N2}% NF (R$ {taxAmount:N2})" : "";
         var nf =
-            $"{normText} h normais + {dobText} h dobradas (sendo {halfYText} h a 50% — 2º bug) · serviços R$ {services:N2}{taxLine} + R$ {fixedExpenses:N2} despesas → R$ {nota:N2}";
+            $"{normText} h normais + {dobText} h dobradas (sendo {halfYText} h a 50% — 2º bug) · serviços R$ {services:N2}{taxLine} + R$ {fixedExpenses:N2} ajuda de custo → R$ {nota:N2}";
 
         return new MonthForecast(
             TimeHelpers.FormatHours(totalH),
