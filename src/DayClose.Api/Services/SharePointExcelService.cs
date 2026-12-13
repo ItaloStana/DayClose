@@ -87,9 +87,11 @@ public class SharePointExcelService(
                 continue;
             var row = 6 + day;
             var pCell = ws.Cell(row, "P");
-            if (!TryReadHoursFromTotalCell(pCell, out var hours) || hours <= 0)
-                continue;
-            var isYellow = yellowRows.Contains(row) || IsYellowCell(pCell, yellowXfs);
+            TryReadHoursFromTotalCell(pCell, out var hours);
+            var start = TryReadClockCell(ws.Cell(row, "E"));
+            var lunchOut = TryReadClockCell(ws.Cell(row, "F"));
+            var lunchIn = TryReadClockCell(ws.Cell(row, "G"));
+            var end = TryReadClockCell(ws.Cell(row, "H"));
 
             var ids = new List<int>();
             foreach (var col in new[] { "V", "W", "X", "Y", "Z", "AA" })
@@ -99,16 +101,38 @@ public class SharePointExcelService(
             }
             ids = ids.Distinct().ToList();
 
-            var dayEntity = await db.WorkDays.FirstOrDefaultAsync(
+            var hasPunch = start is not null || lunchOut is not null || lunchIn is not null || end is not null;
+            if (hours <= 0 && !hasPunch && ids.Count == 0)
+                continue;
+
+            if (hours <= 0 && hasPunch)
+            {
+                var computed = TimeHelpers.PunchHours(start, end, 0, lunchOut, lunchIn);
+                if (computed is decimal ch)
+                    hours = ch;
+            }
+
+            var isYellow = (hours > 0 && (yellowRows.Contains(row) || IsYellowCell(pCell, yellowXfs)));
+
+            var dayEntity = await db.WorkDays.Include(d => d.ClosedItems).FirstOrDefaultAsync(
                 d => d.SharePointWorkbookId == source.Id && d.WorkDate == workDate.Value, ct);
             if (dayEntity is null)
             {
                 dayEntity = new WorkDay { WorkDate = workDate.Value, SharePointWorkbookId = source.Id };
                 db.WorkDays.Add(dayEntity);
             }
-            dayEntity.SharePointHours = hours;
-            dayEntity.SharePointDoubled = isYellow;
-            dayEntity.SharePointIds = ids.Count > 0 ? string.Join(", ", ids) : null;
+
+            if (start is not null) dayEntity.StartTime = start;
+            if (lunchOut is not null) dayEntity.LunchOutTime = lunchOut;
+            if (lunchIn is not null) dayEntity.LunchInTime = lunchIn;
+            if (end is not null) dayEntity.EndTime = end;
+            if (hours > 0)
+            {
+                dayEntity.SharePointHours = hours;
+                dayEntity.SharePointDoubled = isYellow;
+            }
+            dayEntity.SharePointIds = ids.Count > 0 ? string.Join(", ", ids) : dayEntity.SharePointIds;
+            SyncSharePointWorkItems(dayEntity, ids, workDate.Value);
             dayEntity.UpdatedAt = DateTimeOffset.UtcNow;
             updated++;
         }
@@ -198,6 +222,62 @@ public class SharePointExcelService(
         else
             hours = Math.Round((decimal)frac, 4);
         return hours > 0;
+    }
+
+    static void SyncSharePointWorkItems(WorkDay day, List<int> ids, DateOnly workDate)
+    {
+        if (ids.Count == 0)
+            return;
+        var existing = day.ClosedItems.ToDictionary(c => c.WiId);
+        var closedAt = new DateTimeOffset(workDate.ToDateTime(new TimeOnly(12, 0)), TimeSpan.Zero);
+        foreach (var id in ids)
+        {
+            if (existing.ContainsKey(id))
+                continue;
+            day.ClosedItems.Add(new ClosedWorkItem
+            {
+                WiId = id,
+                Title = $"#{id} (planilha)",
+                WorkItemType = "SharePoint",
+                ClosedAt = closedAt,
+            });
+        }
+    }
+
+    static string? TryReadClockCell(IXLCell cell)
+    {
+        if (cell.IsEmpty())
+            return null;
+        try
+        {
+            if (cell.DataType == XLDataType.DateTime)
+                return TimeHelpers.FormatClock(cell.GetDateTime().TimeOfDay);
+            if (cell.DataType == XLDataType.TimeSpan)
+                return TimeHelpers.FormatClock(cell.GetTimeSpan());
+            if (cell.DataType == XLDataType.Number)
+            {
+                var hm = TimeHelpers.ExcelFractionToClockHm(Convert.ToDouble(cell.Value));
+                if (hm is not null)
+                    return hm;
+            }
+        }
+        catch (InvalidCastException)
+        {
+            // fallthrough
+        }
+
+        if (cell.TryGetValue(out double frac))
+        {
+            var hm = TimeHelpers.ExcelFractionToClockHm(frac);
+            if (hm is not null)
+                return hm;
+        }
+        var text = ReadCellText(cell);
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+        if (TimeHelpers.TryParseHm(text, out var ts))
+            return TimeHelpers.FormatClock(ts);
+        return null;
     }
 
     static string ReadCellText(IXLCell cell)

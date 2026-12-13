@@ -26,9 +26,20 @@ export default function MonthPage() {
 
   return (
     <div className="max-w-5xl mx-auto space-y-8">
-      <header>
+      <header className="space-y-3">
         <h1 className="text-3xl font-black text-[#1E1B4B] tracking-tight">{ym}</h1>
         <p className="text-gray-500 font-medium">Calendário espelhando SharePoint (P amarelo) + projeção com 2º bug 50%.</p>
+        <div className="flex flex-wrap gap-3">
+          <div className="rounded-2xl bg-[#F3E8FF] px-4 py-2">
+            <p className="text-[10px] font-bold uppercase text-[#7C3AED]">Entregas no mês</p>
+            <p className="text-xl font-black text-[#1E1B4B]">{data.monthTaskCount}</p>
+            <p className="text-xs text-gray-500">tasks/bugs (V–AA + ADO)</p>
+          </div>
+          <div className="rounded-2xl bg-emerald-50 px-4 py-2">
+            <p className="text-[10px] font-bold uppercase text-emerald-800">Horas (P)</p>
+            <p className="text-xl font-black text-emerald-900">{data.forecast.totalHoursText}</p>
+          </div>
+        </div>
       </header>
       <div className="grid lg:grid-cols-3 gap-8">
         <div className="lg:col-span-2 rounded-3xl border border-violet-100 bg-white p-6 shadow-sm">

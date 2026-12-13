@@ -70,6 +70,29 @@ public static class TimeHelpers
         return $"{h}:{m:D2}";
     }
 
+    /// <summary>Horário de relógio (E–H) a partir de fração de dia do Excel.</summary>
+    public static string? ExcelFractionToClockHm(double frac)
+    {
+        if (double.IsNaN(frac) || double.IsInfinity(frac) || frac < 0)
+            return null;
+        if (frac >= 1)
+            frac %= 1;
+        var totalMin = (int)Math.Round(frac * 24 * 60);
+        var h = totalMin / 60;
+        var m = totalMin % 60;
+        return $"{h}:{m:D2}";
+    }
+
+    public static string FormatClock(TimeSpan time) => $"{time.Hours}:{time.Minutes:D2}";
+
+    public static int CountDeliveredTasks(string? sharePointIds, IEnumerable<int> closedWiIds)
+    {
+        var set = new HashSet<int>(ParseWiIds(sharePointIds));
+        foreach (var id in closedWiIds)
+            set.Add(id);
+        return set.Count;
+    }
+
     public static DateOnly ClosedAtToLocalDate(string closedAtIso)
     {
         if (DateTimeOffset.TryParse(closedAtIso, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dto))

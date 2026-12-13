@@ -5,6 +5,34 @@ namespace DayClose.Api.Services;
 
 public class MonthSummaryService(AppDbContext db, AdoClient ado, ILogger<MonthSummaryService> log)
 {
+    public async Task<(PaymentCalculator.MonthForecast Forecast, int TaskCount, decimal HoursDecimal)> ComputeMonthMetricsAsync(
+        int workbookId,
+        string yearMonth,
+        CancellationToken ct)
+    {
+        var (year, month) = ParseYm(yearMonth);
+        var start = new DateOnly(year, month, 1);
+        var end = start.AddMonths(1).AddDays(-1);
+        var days = await db.WorkDays.AsNoTracking()
+            .Include(d => d.ClosedItems)
+            .Where(d => d.SharePointWorkbookId == workbookId && d.WorkDate >= start && d.WorkDate <= end)
+            .ToListAsync(ct);
+
+        var settings = await db.Settings.AsNoTracking().FirstAsync(ct);
+        var buckets = BuildBuckets(days);
+        var allIds = buckets.SelectMany(b => b.Ids).Distinct().ToList();
+        var meta = await LoadAdoMetaOrEmptyAsync(yearMonth, allIds, ct);
+        var forecast = PaymentCalculator.Calculate(
+            buckets, meta, settings.HourlyRateNormal, settings.FixedExpenses, settings.NfTaxPercent);
+
+        var taskCount = days
+            .SelectMany(d => TimeHelpers.ParseWiIds(d.SharePointIds).Concat(d.ClosedItems.Select(c => c.WiId)))
+            .Distinct()
+            .Count();
+        var hours = days.Sum(d => (double)(d.SharePointHours ?? PunchHours(d) ?? 0));
+        return (forecast, taskCount, Math.Round((decimal)hours, 4));
+    }
+
     public async Task<MonthDetailDto> GetMonthAsync(int workbookId, string yearMonth, CancellationToken ct)
     {
         var (year, month) = ParseYm(yearMonth);
@@ -16,15 +44,10 @@ public class MonthSummaryService(AppDbContext db, AdoClient ado, ILogger<MonthSu
             .OrderBy(d => d.WorkDate)
             .ToListAsync(ct);
 
-        var settings = await db.Settings.AsNoTracking().FirstAsync(ct);
-        var dayDtos = days.Select(d => ToDayCalendar(d)).ToList();
-        var buckets = BuildBuckets(days);
-        var allIds = buckets.SelectMany(b => b.Ids).Distinct().ToList();
-        var meta = await LoadAdoMetaOrEmptyAsync(yearMonth, allIds, ct);
-        var forecast = PaymentCalculator.Calculate(
-            buckets, meta, settings.HourlyRateNormal, settings.FixedExpenses, settings.NfTaxPercent);
+        var (forecast, monthTaskCount, _) = await ComputeMonthMetricsAsync(workbookId, yearMonth, ct);
+        var dayDtos = days.Select(ToDayCalendar).ToList();
 
-        return new MonthDetailDto(workbookId, yearMonth, dayDtos, forecast);
+        return new MonthDetailDto(workbookId, yearMonth, dayDtos, forecast, monthTaskCount);
     }
 
     public async Task<MonthDetailDto> GetMonthWithPlaceholdersAsync(
@@ -48,7 +71,8 @@ public class MonthSummaryService(AppDbContext db, AdoClient ado, ILogger<MonthSu
                     "vazio",
                     0,
                     0,
-                    false));
+                    false,
+                    0));
         }
 
         return detail with { Days = full };
@@ -119,13 +143,16 @@ public class MonthSummaryService(AppDbContext db, AdoClient ado, ILogger<MonthSu
         var status = hours <= 0 ? "vazio" :
             d.SharePointDoubled == true ? "dobrado" :
             cw > hours ? "gap" : "ok";
+        var taskCount = TimeHelpers.CountDeliveredTasks(
+            d.SharePointIds, d.ClosedItems.Select(c => c.WiId));
         return new DayCalendarDto(
             d.WorkDate.ToString("yyyy-MM-dd"),
             d.WorkDate.Day,
             status,
             hours,
             cw,
-            d.SharePointDoubled == true);
+            d.SharePointDoubled == true,
+            taskCount);
     }
 
     static decimal? PunchHours(WorkDay d) =>
@@ -139,5 +166,17 @@ public class MonthSummaryService(AppDbContext db, AdoClient ado, ILogger<MonthSu
 }
 
 public record MonthListItem(string YearMonth, string TotalHours, int DayCount);
-public record DayCalendarDto(string Date, int Day, string Status, decimal Hours, decimal CompletedWork, bool Doubled);
-public record MonthDetailDto(int WorkbookId, string YearMonth, IReadOnlyList<DayCalendarDto> Days, PaymentCalculator.MonthForecast Forecast);
+public record DayCalendarDto(
+    string Date,
+    int Day,
+    string Status,
+    decimal Hours,
+    decimal CompletedWork,
+    bool Doubled,
+    int TaskCount);
+public record MonthDetailDto(
+    int WorkbookId,
+    string YearMonth,
+    IReadOnlyList<DayCalendarDto> Days,
+    PaymentCalculator.MonthForecast Forecast,
+    int MonthTaskCount);

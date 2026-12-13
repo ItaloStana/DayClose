@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Calendar, Settings, LogOut, ChevronDown, ChevronRight, FileSpreadsheet } from "lucide-react";
+import { Calendar, Settings, LogOut, ChevronDown, ChevronRight, FileSpreadsheet, LayoutDashboard } from "lucide-react";
 import type { WorkbookSidebar } from "@/lib/api";
 import { clearToken } from "@/lib/api";
 import { useState } from "react";
@@ -63,6 +63,17 @@ export function Sidebar({ workbooks }: { workbooks: WorkbookSidebar[] }) {
               </button>
               {open && (
                 <div className="pb-2 px-1 flex flex-col gap-0.5">
+                  <Link
+                    href={`/w/${wb.id}/dashboard`}
+                    className={`flex items-center gap-2 rounded-lg px-3 py-1.5 ml-5 text-xs font-bold transition ${
+                      pathname.includes(`/w/${wb.id}/dashboard`)
+                        ? "bg-[#EDE9FE] text-[#7C3AED]"
+                        : "text-gray-600 hover:bg-gray-50"
+                    }`}
+                  >
+                    <LayoutDashboard size={14} />
+                    Dashboard
+                  </Link>
                   {wb.months.length === 0 && (
                     <p className="text-[11px] text-gray-400 px-3 py-1">Sem abas yyyy-MM detectadas.</p>
                   )}

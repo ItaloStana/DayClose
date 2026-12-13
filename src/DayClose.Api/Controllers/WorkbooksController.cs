@@ -10,7 +10,8 @@ namespace DayClose.Api.Controllers;
 public class WorkbooksController(
     SharePointWorkbookService workbooks,
     MonthSummaryService months,
-    SharePointExcelService excel) : ControllerBase
+    SharePointExcelService excel,
+    DashboardService dashboard) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken ct) =>
@@ -115,6 +116,24 @@ public class WorkbooksController(
         catch (Exception ex)
         {
             return Problem(detail: ex.Message, statusCode: 500, title: "Falha ao importar SharePoint");
+        }
+    }
+
+    [HttpGet("{id:int}/dashboard")]
+    public async Task<IActionResult> Dashboard(int id, [FromQuery] int? year, [FromQuery] string scope, CancellationToken ct)
+    {
+        try
+        {
+            var s = string.IsNullOrWhiteSpace(scope) ? "last3" : scope;
+            return Ok(await dashboard.GetAsync(id, year, s, ct));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            return Problem(detail: ex.Message, statusCode: 500, title: "Falha ao carregar dashboard");
         }
     }
 

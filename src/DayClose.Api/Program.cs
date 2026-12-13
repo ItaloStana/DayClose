@@ -39,6 +39,7 @@ builder.Services.AddScoped<MicrosoftGraphAuthService>();
 builder.Services.AddScoped<SharePointExcelService>();
 builder.Services.AddScoped<SharePointWorkbookService>();
 builder.Services.AddScoped<MonthSummaryService>();
+builder.Services.AddScoped<DashboardService>();
 builder.Services.AddHostedService<AdoPollHostedService>();
 
 var secret = builder.Configuration["DAYCLOSE_SESSION_SECRET"] ?? "dev-only-change-in-production";

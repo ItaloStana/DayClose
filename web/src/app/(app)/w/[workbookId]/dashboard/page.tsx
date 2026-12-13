@@ -1,0 +1,168 @@
+"use client";
+
+import { daycloseApi, type Dashboard } from "@/lib/api";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useEffect, useState } from "react";
+
+type Scope = "last3" | "ytd";
+
+export default function DashboardPage() {
+  const params = useParams();
+  const workbookId = Number(params.workbookId);
+  const [scope, setScope] = useState<Scope>("last3");
+  const [year, setYear] = useState(new Date().getFullYear());
+  const [data, setData] = useState<Dashboard | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!workbookId) return;
+    daycloseApi
+      .dashboard(workbookId, scope, year)
+      .then(setData)
+      .catch((e) => setErr(e instanceof Error ? e.message : "Erro"));
+  }, [workbookId, scope, year]);
+
+  if (err) return <p className="text-red-600">{err}</p>;
+  if (!data) return <p className="text-gray-400">Carregando dashboard…</p>;
+
+  const fmt = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-8">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-bold uppercase text-[#7C3AED]">{data.workbookTitle}</p>
+          <h1 className="text-3xl font-black text-[#1E1B4B]">Dashboard</h1>
+        </div>
+        <div className="flex flex-wrap gap-2 items-center">
+          <select
+            className="rounded-xl border border-gray-200 px-3 py-2 text-sm font-bold"
+            value={year}
+            onChange={(e) => setYear(Number(e.target.value))}
+          >
+            {[year, year - 1].map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => setScope("last3")}
+            className={`rounded-xl px-4 py-2 text-sm font-bold ${scope === "last3" ? "bg-[#7C3AED] text-white" : "border border-violet-200 text-[#7C3AED]"}`}
+          >
+            Últimos 3 meses
+          </button>
+          <button
+            type="button"
+            onClick={() => setScope("ytd")}
+            className={`rounded-xl px-4 py-2 text-sm font-bold ${scope === "ytd" ? "bg-[#7C3AED] text-white" : "border border-violet-200 text-[#7C3AED]"}`}
+          >
+            Desde janeiro
+          </button>
+        </div>
+      </header>
+
+      {data.currentMonth && (
+        <section className="rounded-3xl border-2 border-[#7C3AED]/30 bg-gradient-to-br from-[#F3E8FF] to-white p-6 shadow-sm">
+          <p className="text-xs font-bold uppercase text-[#7C3AED] mb-1">Mês vigente ({data.currentMonth.yearMonth})</p>
+          <p className="text-4xl font-black text-[#1E1B4B]">{fmt(data.currentMonth.invoiceTotal)}</p>
+          <p className="text-sm text-gray-600 mt-2">
+            {data.currentMonth.hoursText} · {data.currentMonth.taskCount} entregas
+          </p>
+          <Link
+            href={`/w/${workbookId}/month/${data.currentMonth.yearMonth}`}
+            className="inline-block mt-3 text-sm font-bold text-[#7C3AED] underline"
+          >
+            Abrir calendário do mês
+          </Link>
+        </section>
+      )}
+
+      <UsageGrid months={data.months} fmt={fmt} workbookId={workbookId} />
+
+      {(data.highestMonth || data.lowestMonth) && (
+        <div className="grid sm:grid-cols-2 gap-4">
+          {data.highestMonth && (
+            <HighlightCard
+              label="Maior salário (NF)"
+              row={data.highestMonth}
+              tone="emerald"
+              fmt={fmt}
+            />
+          )}
+          {data.lowestMonth && (
+            <HighlightCard label="Menor salário (NF)" row={data.lowestMonth} tone="amber" fmt={fmt} />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function UsageGrid({
+  months,
+  fmt,
+  workbookId,
+}: {
+  months: Dashboard["months"];
+  fmt: (n: number) => string;
+  workbookId: number;
+}) {
+  if (months.length === 0)
+    return <p className="text-gray-400">Sem meses com dados neste período. Importe o SharePoint em Configurações.</p>;
+
+  return (
+    <div className="rounded-3xl border border-violet-100 bg-white overflow-hidden shadow-sm">
+      <table className="w-full text-sm">
+        <thead className="bg-[#FAF5FF] text-left text-xs font-bold uppercase text-gray-500">
+          <tr>
+            <th className="px-4 py-3">Mês</th>
+            <th className="px-4 py-3">NF (R$)</th>
+            <th className="px-4 py-3">Horas</th>
+            <th className="px-4 py-3">Entregas</th>
+          </tr>
+        </thead>
+        <tbody>
+          {months.map((m) => (
+            <tr key={m.yearMonth} className="border-t border-gray-50 hover:bg-gray-50/80">
+              <td className="px-4 py-3 font-bold">
+                <Link href={`/w/${workbookId}/month/${m.yearMonth}`} className="text-[#7C3AED] hover:underline">
+                  {m.yearMonth}
+                </Link>
+              </td>
+              <td className="px-4 py-3 font-black">{fmt(m.invoiceTotal)}</td>
+              <td className="px-4 py-3">{m.hoursText}</td>
+              <td className="px-4 py-3 font-semibold text-[#5B21B6]">{m.taskCount}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function HighlightCard({
+  label,
+  row,
+  tone,
+  fmt,
+}: {
+  label: string;
+  row: NonNullable<Dashboard["highestMonth"]>;
+  tone: "emerald" | "amber";
+  fmt: (n: number) => string;
+}) {
+  const box = tone === "emerald" ? "bg-emerald-50 border-emerald-200" : "bg-amber-50 border-amber-200";
+  return (
+    <div className={`rounded-2xl border p-4 ${box}`}>
+      <p className="text-xs font-bold uppercase opacity-70">{label}</p>
+      <p className="text-lg font-black">{row.yearMonth}</p>
+      <p className="text-2xl font-black mt-1">{fmt(row.invoiceTotal)}</p>
+      <p className="text-sm mt-1 opacity-80">
+        {row.hoursText} · {row.taskCount} entregas
+      </p>
+    </div>
+  );
+}

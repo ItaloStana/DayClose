@@ -79,6 +79,7 @@ export type DayCalendar = {
   hours: number;
   completedWork: number;
   doubled: boolean;
+  taskCount: number;
 };
 
 export type MonthForecast = {
@@ -100,6 +101,25 @@ export type MonthDetail = {
   yearMonth: string;
   days: DayCalendar[];
   forecast: MonthForecast;
+  monthTaskCount: number;
+};
+
+export type DashboardMonthRow = {
+  yearMonth: string;
+  invoiceTotal: number;
+  hoursText: string;
+  hoursDecimal: number;
+  taskCount: number;
+};
+
+export type Dashboard = {
+  year: number;
+  scope: string;
+  workbookTitle: string;
+  currentMonth: DashboardMonthRow | null;
+  months: DashboardMonthRow[];
+  highestMonth: DashboardMonthRow | null;
+  lowestMonth: DashboardMonthRow | null;
 };
 
 export type SharePointWorkbookCreate = {
@@ -132,6 +152,11 @@ export const daycloseApi = {
     api<{ importedDays: number }>(`/api/workbooks/${id}/import`, { method: "POST" }),
   month: (workbookId: number, ym: string) =>
     api<MonthDetail>(`/api/workbooks/${workbookId}/months/${ym}`),
+  dashboard: (workbookId: number, scope: "last3" | "ytd", year?: number) => {
+    const q = new URLSearchParams({ scope });
+    if (year) q.set("year", String(year));
+    return api<Dashboard>(`/api/workbooks/${workbookId}/dashboard?${q}`);
+  },
   day: (workbookId: number, date: string) =>
     api<Record<string, unknown>>(`/api/days/${date}?workbookId=${workbookId}`),
   saveDay: (workbookId: number, date: string, body: {

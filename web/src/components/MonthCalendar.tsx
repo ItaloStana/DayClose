@@ -50,9 +50,14 @@ export function MonthCalendar({
               className={`rounded-2xl border p-2 min-h-[72px] flex flex-col items-start gap-1 text-left transition hover:shadow-md hover:-translate-y-0.5 ${statusStyle[st] ?? statusStyle.vazio}`}
             >
               <span className="text-sm font-black">{day}</span>
-              {info && info.hours > 0 && (
-                <span className="text-[10px] font-bold opacity-80">{info.hours.toFixed(1)}h</span>
-              )}
+              <span className="flex flex-col gap-0.5 w-full">
+                {info && info.hours > 0 && (
+                  <span className="text-[10px] font-bold opacity-80">{info.hours.toFixed(1)}h</span>
+                )}
+                {info && info.taskCount > 0 && (
+                  <span className="text-[10px] font-black text-[#7C3AED]">{info.taskCount} entrega{info.taskCount > 1 ? "s" : ""}</span>
+                )}
+              </span>
             </Link>
           );
         })}
