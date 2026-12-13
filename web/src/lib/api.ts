@@ -28,16 +28,41 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     const body = await res.text();
+    let parsed: Record<string, unknown> | null = null;
     try {
-      const j = JSON.parse(body) as { error?: string; detail?: string; title?: string };
-      throw new Error(j.error || j.detail || j.title || body);
-    } catch (e) {
-      if (e instanceof Error && e.message !== body) throw e;
-      throw new Error(body || res.statusText);
+      parsed = JSON.parse(body) as Record<string, unknown>;
+    } catch {
+      /* plain text */
     }
+    if (res.status === 428 && parsed?.needsMicrosoftLogin) {
+      const err = new Error(String(parsed.message ?? "Login Microsoft necessário")) as Error & {
+        needsMicrosoftLogin: true;
+        flowId: string;
+        userCode: string;
+        verificationUri: string;
+      };
+      err.needsMicrosoftLogin = true;
+      err.flowId = String(parsed.flowId);
+      err.userCode = String(parsed.userCode);
+      err.verificationUri = String(parsed.verificationUri);
+      throw err;
+    }
+  if (parsed) {
+      const msg = (parsed.error || parsed.detail || parsed.title) as string | undefined;
+      if (msg) throw new Error(msg);
+    }
+    throw new Error(body || res.statusText);
   }
   return res.json() as Promise<T>;
 }
+
+export type MicrosoftDeviceChallenge = {
+  needsMicrosoftLogin: true;
+  flowId: string;
+  userCode: string;
+  verificationUri: string;
+  message: string;
+};
 
 export type MonthListItem = { yearMonth: string; totalHours: string; dayCount: number };
 
@@ -85,15 +110,34 @@ export const daycloseApi = {
     lunchInTime?: string;
     endTime?: string;
     breakMinutes: number;
+    projectName?: string | null;
   }) =>
     api<{ ok: boolean }>(`/api/days/${date}`, { method: "PUT", body: JSON.stringify(body) }),
   settings: () =>
-    api<{ hourlyRateNormal: number; fixedExpenses: number; nfTaxPercent: number; defaultProject: string }>(
-      "/api/settings",
-    ),
-  updateSettings: (body: { hourlyRateNormal?: number; fixedExpenses?: number; nfTaxPercent?: number }) =>
-    api<{ ok: boolean }>("/api/settings", { method: "PUT", body: JSON.stringify(body) }),
+    api<{
+      hourlyRateNormal: number;
+      fixedExpenses: number;
+      nfTaxPercent: number;
+      defaultProject: string;
+      projectPresets: string[];
+    }>("/api/settings"),
+  updateSettings: (body: {
+    hourlyRateNormal?: number;
+    fixedExpenses?: number;
+    nfTaxPercent?: number;
+    projectPresets?: string[];
+  }) => api<{ ok: boolean }>("/api/settings", { method: "PUT", body: JSON.stringify(body) }),
   importSharePoint: (ym: string) =>
     api<{ importedDays: number }>(`/api/sharepoint/import/${ym}`, { method: "POST" }),
+  pushSharePoint: (date: string, extraIds?: number[]) =>
+    api<{ ok: boolean; punchHours?: number; project?: string; ids?: number[] }>(
+      `/api/sharepoint/push/${date}`,
+      { method: "POST", body: JSON.stringify({ extraIds: extraIds ?? null }) },
+    ),
+  completeMicrosoftLogin: (flowId: string) =>
+    api<{ ok: boolean }>("/api/microsoft/complete", {
+      method: "POST",
+      body: JSON.stringify({ flowId }),
+    }),
   pollAdo: () => api<Record<string, number>>("/api/ado/poll", { method: "POST" }),
 };

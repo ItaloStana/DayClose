@@ -4,7 +4,7 @@ import { daycloseApi } from "@/lib/api";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Save } from "lucide-react";
+import { ArrowLeft, CloudUpload, Save } from "lucide-react";
 
 type ClosedItem = {
   wiId: number;
@@ -46,6 +46,16 @@ export default function DayPage() {
   const [spHours, setSpHours] = useState<number | null>(null);
   const [doubled, setDoubled] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [pushing, setPushing] = useState(false);
+  const [projectPresets, setProjectPresets] = useState<string[]>(["Implantação"]);
+  const [project, setProject] = useState("");
+  const [sentAt, setSentAt] = useState<string | null>(null);
+  const [msLogin, setMsLogin] = useState<{
+    flowId: string;
+    userCode: string;
+    verificationUri: string;
+    message: string;
+  } | null>(null);
 
   const segments = useMemo(
     () => previewSegments(start, lunchOut, lunchIn, end),
@@ -53,11 +63,15 @@ export default function DayPage() {
   );
 
   useEffect(() => {
-    daycloseApi.day(date).then((d) => {
+    Promise.all([daycloseApi.day(date), daycloseApi.settings()]).then(([d, s]) => {
+      const presets = s.projectPresets?.length ? s.projectPresets : [s.defaultProject];
+      setProjectPresets(presets);
       setStart((d.startTime as string) ?? "");
       setLunchOut((d.lunchOutTime as string) || "12:00");
       setLunchIn((d.lunchInTime as string) || "13:00");
       setEnd((d.endTime as string) ?? "");
+      setProject((d.projectName as string) || presets[0] || s.defaultProject);
+      setSentAt((d.sharePointSentAt as string) ?? null);
       setSpHours(d.sharePointHours as number | null);
       setDoubled(!!d.sharePointDoubled);
       setItems((d.closedItems as ClosedItem[]) ?? []);
@@ -73,9 +87,46 @@ export default function DayPage() {
         lunchInTime: lunchIn,
         endTime: end,
         breakMinutes: 0,
+        projectName: project,
       });
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function pushSharePoint() {
+    if (!confirm(`Enviar ${date} para SharePoint?\nP = total; V = IDs ADO; U = ${project}`)) return;
+    setPushing(true);
+    try {
+      await save();
+      const r = await daycloseApi.pushSharePoint(date);
+      setSentAt(new Date().toISOString());
+      alert(`Enviado! P ≈ ${r.punchHours ?? "?"}h · projeto ${r.project ?? project}`);
+    } catch (e) {
+      const err = e as Error & { needsMicrosoftLogin?: boolean; flowId?: string; userCode?: string; verificationUri?: string };
+      if (err.needsMicrosoftLogin && err.flowId) {
+        setMsLogin({
+          flowId: err.flowId,
+          userCode: err.userCode ?? "",
+          verificationUri: err.verificationUri ?? "https://microsoft.com/devicelogin",
+          message: err.message,
+        });
+        return;
+      }
+      alert(err instanceof Error ? err.message : "Falha ao enviar");
+    } finally {
+      setPushing(false);
+    }
+  }
+
+  async function confirmMicrosoft() {
+    if (!msLogin) return;
+    try {
+      await daycloseApi.completeMicrosoftLogin(msLogin.flowId);
+      setMsLogin(null);
+      await pushSharePoint();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Login Microsoft falhou");
     }
   }
 
@@ -97,7 +148,12 @@ export default function DayPage() {
 
       <p className="text-sm text-gray-500 leading-relaxed">
         Igual à planilha: <strong>Manhã</strong> (entrada → saída almoço), <strong>Tarde</strong> (volta almoço → fim).
-        Colunas SharePoint E–H; coluna <strong>P (Total)</strong> = manhã + tarde.
+        Colunas SharePoint E–H; <strong>U</strong> = projeto; <strong>P (Total)</strong> = manhã + tarde.
+        {sentAt && (
+          <span className="block mt-1 text-emerald-700 font-semibold">
+            Último envio: {new Date(sentAt).toLocaleString("pt-BR")}
+          </span>
+        )}
       </p>
 
       <div className="rounded-3xl border border-violet-100 bg-white p-6 shadow-sm space-y-5">
@@ -155,15 +211,87 @@ export default function DayPage() {
           </p>
         )}
 
-        <button
-          type="button"
-          onClick={save}
-          disabled={saving}
-          className="w-full flex items-center justify-center gap-2 rounded-2xl bg-[#7C3AED] text-white font-black py-3 hover:bg-[#6D28D9] disabled:opacity-50"
-        >
-          <Save size={18} /> {saving ? "Salvando…" : "Salvar ponto"}
-        </button>
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wider text-[#7C3AED] mb-2">Projeto (coluna U)</p>
+          <div className="flex flex-wrap gap-2">
+            {projectPresets.map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setProject(p)}
+                className={`rounded-xl px-3 py-2 text-sm font-bold border transition ${
+                  project === p
+                    ? "bg-[#7C3AED] text-white border-[#7C3AED]"
+                    : "border-violet-200 text-gray-600 hover:bg-[#F3E8FF]"
+                }`}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+          <input
+            className="mt-3 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm font-semibold"
+            placeholder="Outro projeto (opcional)"
+            value={projectPresets.includes(project) ? "" : project}
+            onChange={(e) => setProject(e.target.value)}
+          />
+          <p className="text-xs text-gray-400 mt-1">Cadastre presets em Configurações.</p>
+        </div>
+
+        <div className="grid sm:grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={save}
+            disabled={saving}
+            className="flex items-center justify-center gap-2 rounded-2xl bg-[#7C3AED] text-white font-black py-3 hover:bg-[#6D28D9] disabled:opacity-50"
+          >
+            <Save size={18} /> {saving ? "Salvando…" : "Salvar ponto"}
+          </button>
+          <button
+            type="button"
+            onClick={pushSharePoint}
+            disabled={pushing}
+            className="flex items-center justify-center gap-2 rounded-2xl border-2 border-[#7C3AED] text-[#7C3AED] font-black py-3 hover:bg-[#F3E8FF] disabled:opacity-50"
+          >
+            <CloudUpload size={18} /> {pushing ? "Enviando…" : "Enviar SharePoint"}
+          </button>
+        </div>
       </div>
+
+      {msLogin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="max-w-md w-full rounded-3xl bg-white p-6 shadow-xl space-y-4">
+            <h2 className="text-xl font-black text-[#1E1B4B]">Login Microsoft</h2>
+            <p className="text-sm text-gray-600">{msLogin.message}</p>
+            <p className="text-3xl font-black tracking-widest text-center text-[#7C3AED]">{msLogin.userCode}</p>
+            <a
+              href={msLogin.verificationUri}
+              target="_blank"
+              rel="noreferrer"
+              className="block text-center text-sm font-bold text-[#7C3AED] underline"
+            >
+              {msLogin.verificationUri}
+            </a>
+            <p className="text-xs text-gray-500">Depois de autorizar, clique em Continuar.</p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="flex-1 rounded-xl border border-gray-200 py-2 font-bold"
+                onClick={() => setMsLogin(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="flex-1 rounded-xl bg-[#7C3AED] text-white py-2 font-black"
+                onClick={confirmMicrosoft}
+              >
+                Continuar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <section className="rounded-3xl border border-violet-100 bg-white p-6 shadow-sm">
         <h2 className="font-black text-lg mb-4">Fechados no ADO</h2>

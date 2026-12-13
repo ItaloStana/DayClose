@@ -35,6 +35,7 @@ builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(conn));
 builder.Services.AddHttpClient();
 builder.Services.AddHttpClient("ado", c => c.Timeout = TimeSpan.FromSeconds(90));
 builder.Services.AddScoped<AdoClient>();
+builder.Services.AddScoped<MicrosoftGraphAuthService>();
 builder.Services.AddScoped<SharePointExcelService>();
 builder.Services.AddScoped<MonthSummaryService>();
 builder.Services.AddHostedService<AdoPollHostedService>();

@@ -1,4 +1,5 @@
 using DayClose.Api.Data;
+using DayClose.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -20,6 +21,7 @@ public class SettingsController(AppDbContext db) : ControllerBase
             fixedExpenses = s.FixedExpenses,
             nfTaxPercent = s.NfTaxPercent,
             defaultProject = s.DefaultProject,
+            projectPresets = ProjectPresetsHelper.Parse(s.ProjectPresetsJson),
             lastAdoPollUtc = s.LastAdoPollUtc,
         });
     }
@@ -36,9 +38,16 @@ public class SettingsController(AppDbContext db) : ControllerBase
             s.NfTaxPercent = Math.Clamp(nfPct, 0, 100);
         if (body.DefaultProject is not null)
             s.DefaultProject = body.DefaultProject;
+        if (body.ProjectPresets is { Count: > 0 })
+            s.ProjectPresetsJson = ProjectPresetsHelper.Serialize(body.ProjectPresets);
         await db.SaveChangesAsync(ct);
         return Ok(new { ok = true });
     }
 
-    public record SettingsUpdate(decimal? HourlyRateNormal, decimal? FixedExpenses, decimal? NfTaxPercent, string? DefaultProject);
+    public record SettingsUpdate(
+        decimal? HourlyRateNormal,
+        decimal? FixedExpenses,
+        decimal? NfTaxPercent,
+        string? DefaultProject,
+        List<string>? ProjectPresets);
 }

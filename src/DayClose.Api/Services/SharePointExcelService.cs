@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using ClosedXML.Excel;
@@ -7,14 +9,26 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DayClose.Api.Services;
 
+public record SharePointPushResult(
+    string WorkDate,
+    int Row,
+    string Sheet,
+    decimal? PunchHours,
+    string Project,
+    IReadOnlyList<int> Ids);
+
 public class SharePointExcelService(
     IHttpClientFactory httpClientFactory,
     IConfiguration config,
     AppDbContext db,
+    MicrosoftGraphAuthService graphAuth,
     ILogger<SharePointExcelService> log)
 {
     const string DefaultDownloadUrl =
         "https://zdzcodecombr-my.sharepoint.com/:x:/g/personal/zdzislaw_zdzcode_com_br/IQBeTeBCYWhTQ5NR4PUOJyX1AXSocq3NoYyFKt2iijYo_VM?download=1";
+
+    const string DefaultShareUrl =
+        "https://zdzcodecombr-my.sharepoint.com/:x:/g/personal/zdzislaw_zdzcode_com_br/IQBeTeBCYWhTQ5NR4PUOJyX1AXSocq3NoYyFKt2iijYo_VM";
 
     public async Task<byte[]> DownloadWorkbookAsync(CancellationToken ct)
     {
@@ -54,18 +68,14 @@ public class SharePointExcelService(
                 continue;
             var row = 6 + day;
             var pCell = ws.Cell(row, "P");
-            if (pCell.IsEmpty())
+            if (!TryReadHoursFromTotalCell(pCell, out var hours) || hours <= 0)
                 continue;
-            var frac = pCell.GetDouble();
-            if (frac <= 0)
-                continue;
-            var hours = (decimal)(frac * 24);
             var isYellow = yellowRows.Contains(row) || IsYellowCell(pCell, yellowXfs);
 
             var ids = new List<int>();
             foreach (var col in new[] { "V", "W", "X", "Y", "Z", "AA" })
             {
-                var v = ws.Cell(row, col).GetString();
+                var v = ReadCellText(ws.Cell(row, col));
                 ids.AddRange(TimeHelpers.ParseWiIds(v));
             }
             ids = ids.Distinct().ToList();
@@ -98,6 +108,93 @@ public class SharePointExcelService(
     }
 
     static bool IsYellowCell(IXLCell cell, HashSet<int> yellowXfs) => false;
+
+    /// <summary>Lê coluna P (total): fração do dia, hora Excel ou texto.</summary>
+    static bool TryReadHoursFromTotalCell(IXLCell cell, out decimal hours)
+    {
+        hours = 0;
+        if (cell.IsEmpty())
+            return false;
+        try
+        {
+            if (cell.DataType == XLDataType.Number)
+                return TryHoursFromDayFraction(Convert.ToDouble(cell.Value), out hours);
+            if (cell.DataType == XLDataType.TimeSpan)
+            {
+                hours = Math.Round((decimal)cell.GetTimeSpan().TotalHours, 4);
+                return hours > 0;
+            }
+            if (cell.DataType == XLDataType.DateTime)
+            {
+                var dt = cell.GetDateTime();
+                hours = Math.Round((decimal)(dt.TimeOfDay.TotalHours), 4);
+                if (hours > 0)
+                    return true;
+                return TryHoursFromDayFraction(dt.TimeOfDay.TotalSeconds / 86400.0, out hours);
+            }
+        }
+        catch (InvalidCastException)
+        {
+            // fallback abaixo
+        }
+
+        if (cell.TryGetValue(out double d) && TryHoursFromDayFraction(d, out hours))
+            return true;
+        if (cell.TryGetValue(out TimeSpan ts))
+        {
+            hours = Math.Round((decimal)ts.TotalHours, 4);
+            return hours > 0;
+        }
+        var text = ReadCellText(cell);
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+        if (decimal.TryParse(text.Replace(',', '.'), System.Globalization.NumberStyles.Any,
+                System.Globalization.CultureInfo.InvariantCulture, out var direct))
+        {
+            if (direct is > 0 and <= 1)
+            {
+                hours = Math.Round(direct * 24m, 4);
+                return hours > 0;
+            }
+            hours = Math.Round(direct, 4);
+            return hours > 0;
+        }
+        if (TimeHelpers.TryParseHm(text, out var hm))
+        {
+            hours = Math.Round((decimal)hm.TotalHours, 4);
+            return hours > 0;
+        }
+        return false;
+    }
+
+    static bool TryHoursFromDayFraction(double frac, out decimal hours)
+    {
+        hours = 0;
+        if (double.IsNaN(frac) || double.IsInfinity(frac) || frac <= 0)
+            return false;
+        // Excel costuma guardar duração como fração do dia (ex.: 8h → 0,333…).
+        if (frac > 0 && frac < 1.5)
+            hours = Math.Round((decimal)(frac * 24.0), 4);
+        else
+            hours = Math.Round((decimal)frac, 4);
+        return hours > 0;
+    }
+
+    static string ReadCellText(IXLCell cell)
+    {
+        if (cell.IsEmpty())
+            return "";
+        try
+        {
+            if (cell.DataType == XLDataType.Number)
+                return cell.GetDouble().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch
+        {
+            // texto abaixo
+        }
+        return cell.GetFormattedString().Trim();
+    }
 
     static HashSet<int> LoadYellowRowsInColumnP(byte[] xlsxBytes, string sheetName, HashSet<int> yellowXfs)
     {
@@ -185,11 +282,117 @@ public class SharePointExcelService(
         return result;
     }
 
-    public async Task PushDayToSharePointAsync(DateOnly workDate, CancellationToken ct)
+    public async Task<SharePointPushResult> PushDayAsync(
+        DateOnly workDate,
+        IReadOnlyList<int>? extraIds,
+        CancellationToken ct)
     {
-        // Push exige Microsoft Graph (device flow) — fase 2; por ora só import.
-        await Task.CompletedTask;
-        throw new NotImplementedException(
-            "Envio ao SharePoint via Graph ainda não migrado para .NET. Use o app legado ou importe do Excel.");
+        var day = await db.WorkDays.Include(d => d.ClosedItems)
+            .FirstOrDefaultAsync(d => d.WorkDate == workDate, ct);
+        if (day is null)
+            throw new InvalidOperationException("Dia não encontrado. Salve o ponto antes de enviar.");
+        if (string.IsNullOrWhiteSpace(day.StartTime) || string.IsNullOrWhiteSpace(day.EndTime))
+            throw new InvalidOperationException("Informe entrada e fim do expediente antes de enviar.");
+
+        var settings = await db.Settings.AsNoTracking().FirstAsync(ct);
+        var project = ProjectPresetsHelper.ResolveProject(day, settings);
+        var lunchOut = day.LunchOutTime ?? "12:00";
+        var lunchIn = day.LunchInTime ?? "13:00";
+
+        var ids = day.ClosedItems.Select(c => c.WiId).Distinct().ToList();
+        if (extraIds is not null)
+        {
+            foreach (var id in extraIds)
+            {
+                if (!ids.Contains(id))
+                    ids.Add(id);
+            }
+        }
+
+        var bytes = await DownloadWorkbookAsync(ct);
+        byte[] updatedBytes;
+        await using (var read = new MemoryStream(bytes))
+        {
+            using var wb = new XLWorkbook(read);
+            var sheetName = workDate.ToString("yyyy-MM");
+            if (!wb.Worksheets.TryGetWorksheet(sheetName, out var ws))
+                throw new InvalidOperationException($"Aba {sheetName} não encontrada na planilha.");
+            ApplyDay(ws, day, lunchOut, lunchIn, ids, project);
+            await using var write = new MemoryStream();
+            wb.SaveAs(write);
+            updatedBytes = write.ToArray();
+        }
+
+        var token = await graphAuth.GetAccessTokenAsync(ct);
+        await UploadWorkbookAsync(updatedBytes, token, ct);
+
+        var punch = TimeHelpers.PunchHours(day.StartTime, day.EndTime, day.BreakMinutes, lunchOut, lunchIn);
+        day.ProjectName = project;
+        day.SharePointSentAt = DateTimeOffset.UtcNow;
+        day.Status = "enviado";
+        day.UpdatedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(ct);
+
+        var row = 6 + workDate.Day;
+        log.LogInformation("SharePoint push {Date} row {Row} project {Project}", workDate, row, project);
+        return new SharePointPushResult(
+            workDate.ToString("yyyy-MM-dd"),
+            row,
+            workDate.ToString("yyyy-MM"),
+            punch,
+            project,
+            ids);
+    }
+
+    static void ApplyDay(
+        IXLWorksheet ws,
+        WorkDay day,
+        string lunchOut,
+        string lunchIn,
+        List<int> ids,
+        string project)
+    {
+        var row = 6 + day.WorkDate.Day;
+        ws.Cell(row, "E").Value = TimeHelpers.TimeToExcelFraction(day.StartTime);
+        ws.Cell(row, "F").Value = TimeHelpers.TimeToExcelFraction(lunchOut);
+        ws.Cell(row, "G").Value = TimeHelpers.TimeToExcelFraction(lunchIn);
+        ws.Cell(row, "H").Value = TimeHelpers.TimeToExcelFraction(day.EndTime);
+        var hrs = TimeHelpers.PunchHours(day.StartTime, day.EndTime, 0, lunchOut, lunchIn) ?? 0;
+        ws.Cell(row, "P").Value = (double)(hrs / 24m);
+        ws.Cell(row, "U").Value = project;
+        ws.Cell(row, "V").Value = ids.Count > 0 ? string.Join(", ", ids) : null;
+    }
+
+    async Task UploadWorkbookAsync(byte[] content, string accessToken, CancellationToken ct)
+    {
+        var shareUrl = config["DAYCLOSE_SHAREPOINT_SHARE_URL"] ?? DefaultShareUrl;
+        var metaUrl = ShareToDriveItemUrl(shareUrl);
+        var client = httpClientFactory.CreateClient();
+        client.Timeout = TimeSpan.FromMinutes(2);
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+
+        var metaJson = await client.GetStringAsync(metaUrl, ct);
+        using var doc = JsonDocument.Parse(metaJson);
+        var driveId = doc.RootElement.GetProperty("parentReference").GetProperty("driveId").GetString();
+        var itemId = doc.RootElement.GetProperty("id").GetString();
+        if (driveId is null || itemId is null)
+            throw new InvalidOperationException("Resposta Graph inesperada ao resolver planilha.");
+
+        var uploadUrl =
+            $"https://graph.microsoft.com/v1.0/drives/{driveId}/items/{itemId}/content";
+        using var put = new ByteArrayContent(content);
+        put.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+        var up = await client.PutAsync(uploadUrl, put, ct);
+        up.EnsureSuccessStatusCode();
+    }
+
+    static string ShareToDriveItemUrl(string shareUrl)
+    {
+        var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(shareUrl))
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
+        return $"https://graph.microsoft.com/v1.0/shares/u!{encoded}/driveItem";
     }
 }

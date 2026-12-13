@@ -7,6 +7,8 @@ export default function SettingsPage() {
   const [rate, setRate] = useState(22);
   const [expenses, setExpenses] = useState(150);
   const [nfPct, setNfPct] = useState(0);
+  const [presets, setPresets] = useState<string[]>(["Implantação"]);
+  const [newPreset, setNewPreset] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -14,16 +16,29 @@ export default function SettingsPage() {
       setRate(s.hourlyRateNormal);
       setExpenses(s.fixedExpenses);
       setNfPct(s.nfTaxPercent ?? 0);
+      setPresets(s.projectPresets?.length ? s.projectPresets : [s.defaultProject]);
     });
   }, []);
+
+  function addPreset() {
+    const name = newPreset.trim();
+    if (!name || presets.includes(name)) return;
+    setPresets([...presets, name]);
+    setNewPreset("");
+  }
+
+  function removePreset(name: string) {
+    setPresets(presets.filter((p) => p !== name));
+  }
 
   async function save() {
     await daycloseApi.updateSettings({
       hourlyRateNormal: rate,
       fixedExpenses: expenses,
       nfTaxPercent: nfPct,
+      projectPresets: presets,
     });
-    setMsg("Salvo. A projeção usa % NF sobre serviços + despesas fixas.");
+    setMsg("Salvo. Projetos aparecem no dia para coluna U do SharePoint.");
     setTimeout(() => setMsg(null), 4000);
   }
 
@@ -61,6 +76,37 @@ export default function SettingsPage() {
             Descontado sobre o valor de serviços na projeção (ex.: impostos / retenção). Use 0 se não aplicar.
           </span>
         </label>
+        <h2 className="text-sm font-bold text-[#7C3AED] uppercase tracking-wide pt-2">Projetos (SharePoint col. U)</h2>
+        <div className="flex flex-wrap gap-2">
+          {presets.map((p) => (
+            <span
+              key={p}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#F3E8FF] text-[#5B21B6] px-3 py-1 text-sm font-bold"
+            >
+              {p}
+              <button type="button" className="text-[#7C3AED] hover:text-red-600" onClick={() => removePreset(p)}>
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <input
+            className="flex-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold"
+            placeholder="Novo projeto (ex. GMUD UC)"
+            value={newPreset}
+            onChange={(e) => setNewPreset(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addPreset())}
+          />
+          <button
+            type="button"
+            onClick={addPreset}
+            className="rounded-xl border border-violet-200 px-4 font-bold text-[#7C3AED] hover:bg-[#F3E8FF]"
+          >
+            Adicionar
+          </button>
+        </div>
+
         <label className="block text-sm font-semibold text-gray-500">
           Despesas reembolsáveis na NF (R$)
           <input

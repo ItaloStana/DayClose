@@ -12,7 +12,8 @@ public static class TimeHelpers
         if (!TryParseHm(start, out var s) || !TryParseHm(end, out var e))
             return null;
 
-        if (TryParseHm(lunchOut, out var lo) && TryParseHm(lunchIn, out var li))
+        if (!string.IsNullOrWhiteSpace(lunchOut) && !string.IsNullOrWhiteSpace(lunchIn) &&
+            TryParseHm(lunchOut, out var lo) && TryParseHm(lunchIn, out var li))
         {
             if (lo <= s || li <= lo || e <= li)
                 return null;
@@ -34,7 +35,8 @@ public static class TimeHelpers
             return null;
         if (!TryParseHm(start, out var s) || !TryParseHm(end, out var e))
             return null;
-        if (!TryParseHm(lunchOut, out var lo) || !TryParseHm(lunchIn, out var li))
+        if (string.IsNullOrWhiteSpace(lunchOut) || string.IsNullOrWhiteSpace(lunchIn) ||
+            !TryParseHm(lunchOut, out var lo) || !TryParseHm(lunchIn, out var li))
             return null;
         if (lo <= s || li <= lo || e <= li)
             return null;
@@ -51,6 +53,13 @@ public static class TimeHelpers
                 return false;
         }
         return true;
+    }
+
+    public static double TimeToExcelFraction(string? hm)
+    {
+        if (!TryParseHm(hm ?? "", out var t))
+            return 0;
+        return (t.TotalMinutes) / (24.0 * 60.0);
     }
 
     public static string FormatHours(decimal hours)

@@ -29,6 +29,8 @@ public class DaysController(AppDbContext db) : ControllerBase
             lunchInTime = day.LunchInTime,
             endTime = day.EndTime,
             breakMinutes = day.BreakMinutes,
+            projectName = day.ProjectName,
+            sharePointSentAt = day.SharePointSentAt,
             punchHours = punch,
             sharePointHours = day.SharePointHours,
             sharePointDoubled = day.SharePointDoubled,
@@ -63,6 +65,8 @@ public class DaysController(AppDbContext db) : ControllerBase
         day.LunchInTime = body.LunchInTime;
         day.EndTime = body.EndTime;
         day.BreakMinutes = body.BreakMinutes;
+        if (body.ProjectName is not null)
+            day.ProjectName = string.IsNullOrWhiteSpace(body.ProjectName) ? null : body.ProjectName.Trim();
         day.Status = body.Status ?? day.Status;
         day.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
@@ -75,5 +79,6 @@ public class DaysController(AppDbContext db) : ControllerBase
         string? LunchInTime,
         string? EndTime,
         int BreakMinutes,
+        string? ProjectName,
         string? Status);
 }

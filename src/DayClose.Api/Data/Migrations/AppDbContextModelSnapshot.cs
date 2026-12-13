@@ -43,8 +43,15 @@ namespace DayClose.Api.Data.Migrations
                     b.Property<string>("LastAdoPollUtc")
                         .HasColumnType("text");
 
+                    b.Property<string>("MsalTokenCache")
+                        .HasColumnType("text");
+
                     b.Property<decimal>("NfTaxPercent")
                         .HasColumnType("numeric");
+
+                    b.Property<string>("ProjectPresetsJson")
+                        .IsRequired()
+                        .HasColumnType("text");
 
                     b.HasKey("Id");
 
@@ -57,7 +64,8 @@ namespace DayClose.Api.Data.Migrations
                             DefaultProject = "Implantação",
                             FixedExpenses = 150m,
                             HourlyRateNormal = 22m,
-                            NfTaxPercent = 0m
+                            NfTaxPercent = 0m,
+                            ProjectPresetsJson = "[\"Implantação\"]"
                         });
                 });
 
@@ -123,6 +131,9 @@ namespace DayClose.Api.Data.Migrations
                     b.Property<string>("LunchOutTime")
                         .HasColumnType("text");
 
+                    b.Property<string>("ProjectName")
+                        .HasColumnType("text");
+
                     b.Property<bool?>("SharePointDoubled")
                         .HasColumnType("boolean");
 
@@ -131,6 +142,9 @@ namespace DayClose.Api.Data.Migrations
 
                     b.Property<string>("SharePointIds")
                         .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("SharePointSentAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("StartTime")
                         .HasColumnType("text");

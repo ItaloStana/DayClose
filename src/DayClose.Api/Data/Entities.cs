@@ -8,6 +8,9 @@ public class AppSettings
     /// <summary>Percentual retido/pago na NF (0–100), aplicado sobre serviços.</summary>
     public decimal NfTaxPercent { get; set; }
     public string DefaultProject { get; set; } = "Implantação";
+    /// <summary>JSON array de nomes para coluna U (ex.: ["Implantação","GMUD UC"]).</summary>
+    public string ProjectPresetsJson { get; set; } = "[\"Implantação\"]";
+    public string? MsalTokenCache { get; set; }
     public string? LastAdoPollUtc { get; set; }
 }
 
@@ -27,6 +30,9 @@ public class WorkDay
     public bool? SharePointDoubled { get; set; }
     public decimal? SharePointHours { get; set; }
     public string? SharePointIds { get; set; }
+    /// <summary>Coluna U — projeto do dia.</summary>
+    public string? ProjectName { get; set; }
+    public DateTimeOffset? SharePointSentAt { get; set; }
     public List<ClosedWorkItem> ClosedItems { get; set; } = [];
 }
 
