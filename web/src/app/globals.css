@@ -1,0 +1,17 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --brand: #7c3aed;
+  --brand-dark: #1e1b4b;
+  --brand-soft: #f3e8ff;
+}
+
+body {
+  @apply bg-[#F9FAFB] text-[#1E1B4B] antialiased;
+}
+
+::selection {
+  @apply bg-[#7C3AED] text-white;
+}

@@ -7,6 +7,12 @@ __pycache__/
 data/ponto.db
 data/msal_token_cache.bin
 data/*.db
+data/deploy-secrets.local.txt
+web/.env.local
+src/DayClose.Api/appsettings.Development.json
+**/bin/
+**/obj/
+web/.next/
 
 .env
 .env.*

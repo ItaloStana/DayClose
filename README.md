@@ -6,29 +6,47 @@ App **local** para fechar o dia de trabalho: ponto (início/fim), captura de Tas
 
 > Projeto de portfólio: integração ADO + Microsoft Graph, fluxo *human-in-the-loop* (nunca envia sem confirmação).
 
-## Stack
+## Stack (v2 — em uso)
 
-- Python 3.10+, FastAPI, SQLite
-- Azure DevOps (WIQL + Work Items Batch)
-- Microsoft Graph (upload `.xlsx`)
-- UI estática servida localmente
+| Camada | Tecnologia |
+|--------|------------|
+| Front | **Next.js 15** (`web/`) — UI roxo estilo BriefyOS, Vercel |
+| API | **ASP.NET Core 8** (`src/DayClose.Api/`) — Render (Docker) |
+| Banco | **Neon Postgres** (`DATABASE_URL`) |
+| Legado | Python FastAPI em `app/` (referência / Graph push) |
+
+### Regras de NF (igual skill SharePoint)
+
+- **P amarelo** na planilha → hora dobrada (R$ 2× o valor normal configurado).
+- Horas do dia **rateadas igualmente** entre IDs nas colunas V–AA.
+- **2º bug** (filho de bug ou 2º+ bug na mesma US) → **50%** da taxa do dia.
+- Botão **Espelhar SharePoint** importa aba `YYYY-MM` (P, amarelo, IDs) para alimentar calendário e projeção.
 
 ## Estrutura
 
 ```
 dayclose/
-├── Run-DayClose.ps1
-├── requirements.txt
-├── app/
-│   ├── main.py
-│   ├── db.py
-│   ├── ado_poll.py
-│   ├── excel_sync.py
-│   ├── summary.py
-│   ├── timeutil.py
-│   └── config.py
-├── static/
-└── data/          # criado na 1ª execução (gitignored)
+├── web/                 # Next.js (Vercel)
+├── src/DayClose.Api/    # API .NET
+├── DayClose.sln
+├── app/                 # legado Python
+├── render.yaml          # API Docker + Neon
+└── vercel.json          # rootDirectory: web
+```
+
+### Rodar local
+
+```powershell
+# API (Neon ou Postgres local)
+$env:DATABASE_URL = "postgresql://..."
+$env:DAYCLOSE_AUTH_PASSWORD = "..."
+$env:DAYCLOSE_SESSION_SECRET = "min-32-chars................"
+dotnet run --project src/DayClose.Api
+
+# Front
+cd web
+$env:NEXT_PUBLIC_DAYCLOSE_API_URL = "http://localhost:5080"
+npm run dev
 ```
 
 ## Pré-requisitos

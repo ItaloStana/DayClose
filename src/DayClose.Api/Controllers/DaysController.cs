@@ -1,0 +1,69 @@
+using DayClose.Api.Data;
+using DayClose.Api.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace DayClose.Api.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/days")]
+public class DaysController(AppDbContext db) : ControllerBase
+{
+    [HttpGet("{date}")]
+    public async Task<IActionResult> Get(string date, CancellationToken ct)
+    {
+        if (!DateOnly.TryParse(date, out var workDate))
+            return BadRequest();
+        var day = await db.WorkDays.Include(d => d.ClosedItems)
+            .FirstOrDefaultAsync(d => d.WorkDate == workDate, ct);
+        if (day is null)
+            return Ok(new { workDate = date, closedItems = Array.Empty<object>() });
+        var punch = TimeHelpers.PunchHours(day.StartTime, day.EndTime, day.BreakMinutes);
+        return Ok(new
+        {
+            workDate = day.WorkDate.ToString("yyyy-MM-dd"),
+            startTime = day.StartTime,
+            endTime = day.EndTime,
+            breakMinutes = day.BreakMinutes,
+            punchHours = punch,
+            sharePointHours = day.SharePointHours,
+            sharePointDoubled = day.SharePointDoubled,
+            sharePointIds = day.SharePointIds,
+            status = day.Status,
+            closedItems = day.ClosedItems.OrderByDescending(c => c.ClosedAt).Select(c => new
+            {
+                c.WiId,
+                c.Title,
+                c.WorkItemType,
+                c.CompletedWork,
+                c.OriginalEstimate,
+                c.IsEstimativa,
+                closedAt = c.ClosedAt.ToString("O"),
+            }),
+        });
+    }
+
+    [HttpPut("{date}")]
+    public async Task<IActionResult> Put(string date, [FromBody] DayUpdate body, CancellationToken ct)
+    {
+        if (!DateOnly.TryParse(date, out var workDate))
+            return BadRequest();
+        var day = await db.WorkDays.FirstOrDefaultAsync(d => d.WorkDate == workDate, ct);
+        if (day is null)
+        {
+            day = new WorkDay { WorkDate = workDate };
+            db.WorkDays.Add(day);
+        }
+        day.StartTime = body.StartTime;
+        day.EndTime = body.EndTime;
+        day.BreakMinutes = body.BreakMinutes;
+        day.Status = body.Status ?? day.Status;
+        day.UpdatedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(ct);
+        return Ok(new { ok = true });
+    }
+
+    public record DayUpdate(string? StartTime, string? EndTime, int BreakMinutes, string? Status);
+}
