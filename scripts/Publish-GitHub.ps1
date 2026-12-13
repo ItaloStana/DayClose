@@ -16,7 +16,7 @@ if ($remotes -contains "origin") {
   exit 0
 }
 
-gh repo create dayclose --public --source=. --remote=origin --push `
+gh repo create DayClose --public --source=. --remote=origin --push `
   --description "DayClose: local time tracking with Azure DevOps and SharePoint (portfolio)"
 Write-Host "Repo criado e enviado."
 gh repo view --web

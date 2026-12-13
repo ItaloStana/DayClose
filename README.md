@@ -1,5 +1,7 @@
 # DayClose
 
+**Repositório:** [github.com/ItaloStana/DayClose](https://github.com/ItaloStana/DayClose)
+
 App **local** para fechar o dia de trabalho: ponto (início/fim), captura de Tasks/Bugs **Closed** no **Azure DevOps** e envio **manual** para planilha no **SharePoint** — com resumo que compara horas de expediente vs. *Completed Work*.
 
 > Projeto de portfólio: integração ADO + Microsoft Graph, fluxo *human-in-the-loop* (nunca envia sem confirmação).
@@ -56,4 +58,8 @@ Abrir **http://127.0.0.1:8765**
 
 ## Licença
 
-MIT (ajuste conforme publicar no GitHub).
+[MIT](LICENSE)
+
+## Sugestão de topics (GitHub)
+
+`fastapi` `sqlite` `azure-devops` `microsoft-graph` `sharepoint` `time-tracking` `portfolio-project`
