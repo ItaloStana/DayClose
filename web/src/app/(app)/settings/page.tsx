@@ -25,10 +25,12 @@ export default function SettingsPage() {
   const [wbRates, setWbRates] = useState<HourlyRateEntry[]>([]);
   const [wbRateNormal, setWbRateNormal] = useState(22);
   const [wbSheetMonths, setWbSheetMonths] = useState<string[]>([]);
-  const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
+  const [correctionMonth, setCorrectionMonth] = useState<string | null>(null);
+  const [correctionRate, setCorrectionRate] = useState(22);
+  const [correctionApplyThisMonth, setCorrectionApplyThisMonth] = useState(true);
   const [newRate, setNewRate] = useState(22);
   const [refMonth, setRefMonth] = useState(defaultYm);
-  const [applyThisMonth, setApplyThisMonth] = useState(true);
+  const [applyThisMonth, setApplyThisMonth] = useState(false);
   const [expenses, setExpenses] = useState(150);
   const [nfPct, setNfPct] = useState(0);
   const [presets, setPresets] = useState<string[]>(["Implantação"]);
@@ -83,17 +85,20 @@ export default function SettingsPage() {
     setWbRates([...r.hourlyRateHistory]);
     setWbRateNormal(r.hourlyRateNormal);
     setWbSheetMonths(r.sheetMonths);
-    setSelectedMonth(null);
+    setCorrectionMonth(null);
     setNewRate(r.hourlyRateNormal);
     setRefMonth(defaultYm());
-    setApplyThisMonth(true);
+    setApplyThisMonth(false);
   }
 
-  function pickMonth(ym: string) {
-    setSelectedMonth(ym);
-    setRefMonth(ym);
-    setNewRate(rateForYearMonth(wbRates, ym, wbRateNormal));
-    setApplyThisMonth(true);
+  function pickMonthForCorrection(ym: string) {
+    if (correctionMonth === ym) {
+      setCorrectionMonth(null);
+      return;
+    }
+    setCorrectionMonth(ym);
+    setCorrectionRate(rateForYearMonth(wbRates, ym, wbRateNormal));
+    setCorrectionApplyThisMonth(true);
   }
 
   async function saveWbRateHistory(wbId: number) {
@@ -108,8 +113,25 @@ export default function SettingsPage() {
     const r = await daycloseApi.workbookHourlyRates(wbId);
     setWbRates(r.hourlyRateHistory);
     setWbRateNormal(r.hourlyRateNormal);
-    setNewRate(rateForYearMonth(r.hourlyRateHistory, refMonth, r.hourlyRateNormal));
-    flash(applyThisMonth ? `R$/h salvo a partir de ${refMonth}.` : `R$/h vale a partir do mês após ${refMonth}.`);
+    setNewRate(r.hourlyRateNormal);
+    flash(applyThisMonth ? `Reajuste já vale em ${refMonth}.` : `Reajuste a partir do mês após ${refMonth}.`);
+  }
+
+  async function saveMonthCorrection(wbId: number) {
+    if (!correctionMonth) return;
+    await daycloseApi.updateWorkbookHourlyRates(wbId, {
+      newHourlyRate: {
+        rate: correctionRate,
+        referenceMonth: correctionMonth,
+        applyThisMonth: correctionApplyThisMonth,
+      },
+    });
+    const r = await daycloseApi.workbookHourlyRates(wbId);
+    setWbRates(r.hourlyRateHistory);
+    setWbRateNormal(r.hourlyRateNormal);
+    setNewRate(r.hourlyRateNormal);
+    setCorrectionRate(rateForYearMonth(r.hourlyRateHistory, correctionMonth, r.hourlyRateNormal));
+    flash(`Correção salva para ${correctionMonth}.`);
   }
 
   async function poll() {
@@ -282,6 +304,8 @@ export default function SettingsPage() {
             {workbooks.map((wb) => {
               const open = expandedWb === wb.id;
               const months = open && wbSheetMonths.length ? wbSheetMonths : wb.months.map((m) => m.yearMonth);
+              const nowYm = defaultYm();
+              const rateNow = rateForYearMonth(wbRates, nowYm, wbRateNormal);
               return (
                 <li key={wb.id} className="rounded-2xl border border-violet-100 bg-white overflow-hidden">
                   <div className="p-4 flex flex-col sm:flex-row sm:items-center gap-3">
@@ -326,26 +350,80 @@ export default function SettingsPage() {
                   </div>
                   {open && (
                     <div className="border-t border-violet-50 px-4 pb-4 pt-3 space-y-4 bg-[#FAFAFF]">
+                      <div className="rounded-2xl border border-violet-100 bg-white p-4 space-y-3">
+                        <p className="text-sm font-black text-[#1E1B4B]">Valor da hora (esta planilha)</p>
+                        <div className="rounded-xl bg-[#F5F3FF] border border-violet-100 px-4 py-3">
+                          <p className="text-[10px] font-bold uppercase text-gray-400">Vigente agora</p>
+                          <p className="text-2xl font-black text-[#5B21B6] tabular-nums">
+                            {rateNow}
+                            <span className="text-sm font-bold text-gray-500 ml-1">R$/h</span>
+                          </p>
+                          <p className="text-[11px] text-gray-500 mt-1">
+                            Em {nowYm} · último cadastro: <strong>{wbRateNormal} R$/h</strong>
+                          </p>
+                        </div>
+                        <div className="grid sm:grid-cols-2 gap-3">
+                          <label className="text-xs font-semibold text-gray-500">
+                            Novo valor (R$/h)
+                            <input
+                              type="number"
+                              step="0.01"
+                              min={0}
+                              className="mt-1 w-full rounded-xl border border-gray-200 px-2 py-2 font-bold"
+                              value={newRate}
+                              onChange={(e) => setNewRate(Number(e.target.value))}
+                            />
+                          </label>
+                          <label className="text-xs font-semibold text-gray-500">
+                            Mês referência
+                            <input
+                              type="month"
+                              className="mt-1 w-full rounded-xl border border-gray-200 px-2 py-2 font-bold"
+                              value={refMonth}
+                              onChange={(e) => setRefMonth(e.target.value)}
+                            />
+                          </label>
+                        </div>
+                        <label className="flex items-center gap-2 text-xs font-semibold text-gray-700">
+                          <input
+                            type="checkbox"
+                            checked={applyThisMonth}
+                            onChange={(e) => setApplyThisMonth(e.target.checked)}
+                          />
+                          Reajuste já conta a partir deste mês
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => addWbRateAdjustment(wb.id)}
+                          className="w-full rounded-xl bg-[#7C3AED] text-white text-sm font-black py-2"
+                        >
+                          Registrar reajuste
+                        </button>
+                      </div>
+
                       <div>
-                        <p className="text-xs font-bold uppercase text-gray-400 mb-2">Meses da planilha</p>
-                        <p className="text-[11px] text-gray-500 mb-2">Clique no mês para ver ou alterar o R$/h daquele período.</p>
+                        <p className="text-xs font-bold uppercase text-gray-400 mb-1">Meses da planilha</p>
+                        <p className="text-[11px] text-gray-500 mb-2">
+                          Cada aba com o R$/h que vale naquele mês. Clique só se precisar corrigir um mês passado ou
+                          esquecido.
+                        </p>
                         <div className="flex flex-wrap gap-1.5">
                           {months.map((ym) => {
                             const rate = rateForYearMonth(wbRates, ym, wbRateNormal);
-                            const active = selectedMonth === ym;
+                            const active = correctionMonth === ym;
                             return (
                               <button
                                 key={ym}
                                 type="button"
-                                onClick={() => pickMonth(ym)}
+                                onClick={() => pickMonthForCorrection(ym)}
                                 className={`text-xs font-bold rounded-lg border px-2.5 py-1.5 text-left transition-colors ${
                                   active
-                                    ? "border-[#7C3AED] bg-[#EDE9FE] text-[#5B21B6] ring-2 ring-[#C4B5FD]"
+                                    ? "border-amber-400 bg-amber-50 text-amber-900 ring-2 ring-amber-200"
                                     : "bg-white border-violet-100 text-[#5B21B6] hover:bg-[#F5F3FF]"
                                 }`}
                               >
                                 <span className="block">{ym}</span>
-                                <span className={`block text-[10px] font-semibold ${active ? "text-[#7C3AED]" : "text-gray-400"}`}>
+                                <span className={`block text-[10px] font-semibold ${active ? "text-amber-800" : "text-gray-400"}`}>
                                   {rate} R$/h
                                 </span>
                               </button>
@@ -353,46 +431,43 @@ export default function SettingsPage() {
                           })}
                         </div>
                       </div>
-                      {selectedMonth ? (
-                        <div className="rounded-2xl border-2 border-[#7C3AED] bg-white p-4 space-y-3 shadow-sm">
-                          <main>
-                            <p className="text-sm font-black text-[#1E1B4B]">Mês {selectedMonth}</p>
-                            <p className="text-[11px] text-gray-500 mt-0.5">
-                              Vale neste mês e nos seguintes, até outro reajuste com data diferente.
-                            </p>
-                          </main>
+
+                      {correctionMonth ? (
+                        <div className="rounded-2xl border-2 border-amber-300 bg-white p-4 space-y-3">
+                          <p className="text-sm font-black text-[#1E1B4B]">Correção — mês {correctionMonth}</p>
+                          <p className="text-[11px] text-gray-500">
+                            Use quando um mês antigo ficou com valor errado. Não substitui o reajuste geral acima.
+                          </p>
                           <label className="text-xs font-semibold text-gray-500 block">
-                            Valor da hora (R$/h)
+                            R$/h neste período
                             <input
                               type="number"
                               step="0.01"
+                              min={0}
                               autoFocus
-                              className="mt-1 w-full rounded-xl border border-gray-200 px-2 py-2.5 font-bold text-lg"
-                              value={newRate}
-                              onChange={(e) => setNewRate(Number(e.target.value))}
+                              className="mt-1 w-full rounded-xl border border-gray-200 px-2 py-2 font-bold"
+                              value={correctionRate}
+                              onChange={(e) => setCorrectionRate(Number(e.target.value))}
                             />
                           </label>
                           <label className="flex items-center gap-2 text-xs font-semibold text-gray-700">
                             <input
                               type="checkbox"
-                              checked={applyThisMonth}
-                              onChange={(e) => setApplyThisMonth(e.target.checked)}
+                              checked={correctionApplyThisMonth}
+                              onChange={(e) => setCorrectionApplyThisMonth(e.target.checked)}
                             />
-                            Conta a partir de {selectedMonth} (desmarque para valer só do mês seguinte)
+                            Conta a partir de {correctionMonth} (desmarque para valer só do mês seguinte)
                           </label>
                           <button
                             type="button"
-                            onClick={() => addWbRateAdjustment(wb.id)}
-                            className="w-full rounded-xl bg-[#7C3AED] text-white text-sm font-black py-2.5"
+                            onClick={() => saveMonthCorrection(wb.id)}
+                            className="w-full rounded-xl bg-amber-500 text-white text-sm font-black py-2"
                           >
-                            Salvar para {selectedMonth}
+                            Salvar correção em {correctionMonth}
                           </button>
                         </div>
-                      ) : (
-                        <p className="text-xs text-gray-400 italic rounded-xl border border-dashed border-violet-100 px-3 py-4 text-center">
-                          Selecione um mês acima para ajustar o valor da hora.
-                        </p>
-                      )}
+                      ) : null}
+
                       <details className="rounded-2xl border border-violet-100 bg-white overflow-hidden">
                         <summary className="cursor-pointer px-4 py-3 text-xs font-bold text-gray-600 hover:bg-[#FAFAFF]">
                           Histórico completo (correção manual)
@@ -403,7 +478,7 @@ export default function SettingsPage() {
                             <div
                               key={`${row.effectiveFrom}-${index}`}
                               className={`flex flex-wrap gap-2 items-center rounded-lg px-1 py-0.5 ${
-                                selectedMonth === row.effectiveFrom ? "bg-[#F3E8FF]" : ""
+                                correctionMonth === row.effectiveFrom ? "bg-amber-50" : ""
                               }`}
                             >
                               <span className="text-[10px] font-bold text-gray-400">desde</span>
