@@ -1,0 +1,9 @@
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": ".",
+  "rewrites": [
+    { "source": "/app", "destination": "/index.html" },
+    { "source": "/login", "destination": "/login.html" },
+    { "source": "/", "destination": "/login.html" }
+  ]
+}

@@ -15,6 +15,10 @@ services:
         value: /var/data
       - key: DAYCLOSE_HEADLESS
         value: "1"
+      - key: DAYCLOSE_API_ONLY
+        value: "1"
+      - key: DAYCLOSE_CORS_ORIGINS
+        sync: false
       - key: DAYCLOSE_AUTH_USER
         sync: false
       - key: DAYCLOSE_AUTH_PASSWORD

@@ -56,21 +56,35 @@ Abrir **http://127.0.0.1:8765**
 3. **Resumo**: ponto, soma CW, gap, lista (destaque se *estimativa* no título).
 4. **SharePoint** (botão + confirmação): **P** = ponto, **V** = IDs; não envia soma de CW.
 
-## Deploy na nuvem (URL sem rodar local)
+## Deploy na nuvem (front Vercel + API Render)
 
-**Recomendado: [Render](https://render.com)** — um serviço Python com disco persistente (SQLite + token Microsoft). **Não precisa** de Supabase/Neon para o seu caso (app só seu).
+Arquitetura:
 
-1. No Render: **New → Blueprint** e aponte para `ItaloStana/DayClose` (usa `render.yaml`), **ou** Web Service manual com o mesmo `startCommand`.
-2. Variáveis de ambiente (obrigatórias na nuvem):
-   - `DAYCLOSE_AUTH_USER` — seu usuário de login
-   - `DAYCLOSE_AUTH_PASSWORD` — senha forte
-   - `DAYCLOSE_SESSION_SECRET` — string longa aleatória (ex. 32+ caracteres)
-   - `AZURE_DEVOPS_PAT_INPART` — mesmo PAT local (marcar *Secret*)
-3. Acesse `https://seu-servico.onrender.com` → tela de **login** → app em `/app`.
+| Peça | Onde | URL típica |
+|------|------|------------|
+| UI (HTML/JS) | **Vercel** (`frontend/`) | `https://day-close.vercel.app` |
+| API FastAPI + SQLite + poll ADO | **Render** | `https://dayclose.onrender.com` |
 
-Na **primeira** exportação SharePoint na nuvem, o app mostra **código Microsoft** (device flow); depois o token fica no disco `/var/data`.
+Não precisa de Supabase/Neon (SQLite no disco do Render).
 
-**Vercel:** só faria sentido para uma **landing page** estática; a API FastAPI + SQLite + poll contínuo ficam no **Render**, não na Vercel.
+### Render (API)
+
+1. Web Service Python apontando para o repo (branch com o código).
+2. Env vars:
+   - `DAYCLOSE_AUTH_USER` / `DAYCLOSE_AUTH_PASSWORD` / `DAYCLOSE_SESSION_SECRET`
+   - `DAYCLOSE_API_ONLY=1`
+   - `DAYCLOSE_CORS_ORIGINS=https://SEU-PROJETO.vercel.app` (vírgula se tiver mais de um)
+   - `AZURE_DEVOPS_PAT_INPART`
+   - `DAYCLOSE_HEADLESS=1`
+3. Health: `/api/health`
+
+### Vercel (front)
+
+1. Importar o mesmo repo; **Root Directory** = `frontend`
+2. Env: `DAYCLOSE_API_URL=https://dayclose.onrender.com`
+3. Build: `npm run build` (gera `config.js` com a URL da API)
+
+Login na Vercel → token Bearer no `localStorage` → chamadas CORS para o Render.
 
 ## Licença
 

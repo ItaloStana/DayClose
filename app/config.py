@@ -49,3 +49,8 @@ MSAL_SCOPES = ["Files.ReadWrite.All", "offline_access"]
 
 PORT = int(os.environ.get("PORT", os.environ.get("DAYCLOSE_PORT", "8765")))
 HOST = os.environ.get("HOST", "0.0.0.0" if os.environ.get("PORT") else "127.0.0.1")
+
+API_ONLY = os.environ.get("DAYCLOSE_API_ONLY", "1" if os.environ.get("PORT") else "0") == "1"
+
+_cors = os.environ.get("DAYCLOSE_CORS_ORIGINS", "")
+CORS_ORIGINS = [o.strip() for o in _cors.split(",") if o.strip()]

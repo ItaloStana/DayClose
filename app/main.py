@@ -7,6 +7,7 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -20,10 +21,20 @@ from app.auth import (
     login_session,
     logout_session,
     require_user,
-    session_user,
+    resolve_user,
     verify_login,
 )
-from app.config import ADO_POLL_SECONDS, AUTH_ENABLED, HOST, PORT, ROOT, SESSION_SECRET
+from app.config import (
+    ADO_POLL_SECONDS,
+    API_ONLY,
+    AUTH_ENABLED,
+    CORS_ORIGINS,
+    HOST,
+    PORT,
+    ROOT,
+    SESSION_SECRET,
+)
+from app.tokens import create_access_token
 from app.excel_sync import (
     MicrosoftDeviceCodeRequired,
     complete_microsoft_device_flow,
@@ -59,6 +70,16 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="DayClose", lifespan=lifespan)
 app.add_middleware(SessionMiddleware, secret_key=SESSION_SECRET, https_only=bool(__import__("os").environ.get("PORT")))
+if CORS_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=CORS_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    log.info("CORS origins: %s", CORS_ORIGINS)
+
 static_dir = ROOT / "static"
 
 
@@ -89,7 +110,7 @@ async def auth_gate(request: Request, call_next):
     path = request.url.path
     if is_public_path(path):
         return await call_next(request)
-    if session_user(request):
+    if resolve_user(request):
         return await call_next(request)
     if path.startswith("/api/"):
         return JSONResponse({"detail": "Não autenticado"}, status_code=401)
@@ -105,8 +126,13 @@ def _summary_should_highlight() -> bool:
 def api_login(body: LoginBody, request: Request):
     if not verify_login(body.username, body.password):
         raise HTTPException(status_code=401, detail="Credenciais inválidas")
-    login_session(request, body.username.strip())
-    return {"ok": True, "user": body.username.strip()}
+    user = body.username.strip()
+    login_session(request, user)
+    return {
+        "ok": True,
+        "user": user,
+        "token": create_access_token(user),
+    }
 
 
 @app.post("/api/logout")
@@ -117,7 +143,7 @@ def api_logout(request: Request):
 
 @app.get("/api/me")
 def api_me(request: Request):
-    user = session_user(request)
+    user = resolve_user(request)
     return {"user": user, "auth_enabled": AUTH_ENABLED}
 
 
@@ -222,26 +248,36 @@ def example_summary(request: Request):
     return example_fictitious_summary()
 
 
-@app.get("/login")
-def login_page():
-    return FileResponse(static_dir / "login.html")
+if not API_ONLY:
 
+    @app.get("/login")
+    def login_page():
+        return FileResponse(static_dir / "login.html")
 
-@app.get("/app")
-def app_page(request: Request):
-    if AUTH_ENABLED and not session_user(request):
-        return RedirectResponse("/login")
-    return FileResponse(static_dir / "index.html")
+    @app.get("/app")
+    def app_page(request: Request):
+        if AUTH_ENABLED and not resolve_user(request):
+            return RedirectResponse("/login")
+        return FileResponse(static_dir / "index.html")
 
+    @app.get("/")
+    def root(request: Request):
+        if AUTH_ENABLED and not resolve_user(request):
+            return RedirectResponse("/login")
+        return RedirectResponse("/app")
 
-@app.get("/")
-def root(request: Request):
-    if AUTH_ENABLED and not session_user(request):
-        return RedirectResponse("/login")
-    return RedirectResponse("/app")
+    app.mount("/static", StaticFiles(directory=static_dir), name="static")
+else:
 
+    @app.get("/")
+    def api_root():
+        return {
+            "service": "DayClose API",
+            "docs": "/docs",
+            "health": "/api/health",
+        }
 
-app.mount("/static", StaticFiles(directory=static_dir), name="static")
+    log.info("Modo API_ONLY — frontend na Vercel")
 
 
 def run():

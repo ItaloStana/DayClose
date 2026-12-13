@@ -6,6 +6,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 
 from app.config import AUTH_ENABLED, AUTH_PASSWORD, AUTH_USERNAME
+from app.tokens import verify_access_token
 
 SESSION_USER_KEY = "dayclose_user"
 
@@ -36,8 +37,27 @@ def session_user(request: Request) -> str | None:
     return request.session.get(SESSION_USER_KEY)
 
 
+def bearer_user(request: Request) -> str | None:
+    header = request.headers.get("Authorization", "")
+    if not header.lower().startswith("bearer "):
+        return None
+    token = header[7:].strip()
+    if not token:
+        return None
+    return verify_access_token(token)
+
+
+def resolve_user(request: Request) -> str | None:
+    if not AUTH_ENABLED:
+        return AUTH_USERNAME or "local"
+    user = bearer_user(request)
+    if user:
+        return user
+    return session_user(request)
+
+
 def require_user(request: Request) -> str:
-    user = session_user(request)
+    user = resolve_user(request)
     if not user:
         raise HTTPException(status_code=401, detail="Não autenticado")
     return str(user)
