@@ -13,6 +13,7 @@ public static class PaymentCalculator
         decimal NfTaxPercent,
         decimal NfTaxAmount,
         decimal FixedExpenses,
+        decimal InvoiceGross,
         decimal InvoiceTotal,
         string NfText,
         IReadOnlyList<string> YellowDays,
@@ -113,13 +114,14 @@ public static class PaymentCalculator
         var services = Math.Round(valor, 2);
         var pct = Math.Clamp(nfTaxPercent, 0, 100);
         var taxAmount = Math.Round(services * pct / 100m, 2);
+        var bruto = Math.Round(services + fixedExpenses, 2);
         var nota = Math.Round(services - taxAmount + fixedExpenses, 2);
         var normText = TimeHelpers.FormatHours(hNormaisP + hN + hHalfN);
         var dobText = TimeHelpers.FormatHours(hDobradasP);
         var halfYText = TimeHelpers.FormatHours(hHalfY);
         var taxLine = pct > 0 ? $" − {pct:N2}% NF (R$ {taxAmount:N2})" : "";
         var nf =
-            $"{normText} h normais + {dobText} h dobradas (sendo {halfYText} h a 50% — 2º bug) · serviços R$ {services:N2}{taxLine} + R$ {fixedExpenses:N2} ajuda de custo → R$ {nota:N2}";
+            $"{normText} h normais + {dobText} h dobradas (sendo {halfYText} h a 50% — 2º bug) · serviços R$ {services:N2} + R$ {fixedExpenses:N2} ajuda de custo → bruto R$ {bruto:N2}{taxLine} → líquido R$ {nota:N2}";
 
         return new MonthForecast(
             TimeHelpers.FormatHours(totalH),
@@ -129,6 +131,7 @@ public static class PaymentCalculator
             pct,
             taxAmount,
             fixedExpenses,
+            bruto,
             nota,
             nf,
             yellowDayLines,

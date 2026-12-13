@@ -3,6 +3,7 @@
 import { ForecastCard } from "@/components/ForecastCard";
 import { MonthCalendar } from "@/components/MonthCalendar";
 import { daycloseApi, type MonthDetail } from "@/lib/api";
+import { MoneyPair } from "@/components/MoneyPair";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 
@@ -38,6 +39,14 @@ export default function MonthPage() {
           <div className="rounded-2xl bg-emerald-50 px-4 py-2">
             <p className="text-[10px] font-bold uppercase text-emerald-800">Horas (P)</p>
             <p className="text-xl font-black text-emerald-900">{data.forecast.totalHoursText}</p>
+          </div>
+          <div className="rounded-2xl border border-violet-100 bg-white px-4 py-3 min-w-[200px]">
+            <p className="text-[10px] font-bold uppercase text-[#7C3AED] mb-1">Valores do mês</p>
+            <MoneyPair
+              gross={data.forecast.invoiceGross ?? data.forecast.servicesValue + data.forecast.fixedExpenses}
+              net={data.forecast.invoiceTotal}
+              layout="inline"
+            />
           </div>
         </div>
       </header>

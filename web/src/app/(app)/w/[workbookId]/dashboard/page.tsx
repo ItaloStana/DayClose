@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { setActiveWorkbookId } from "@/lib/workbookStorage";
+import { MoneyPair } from "@/components/MoneyPair";
 
 type Scope = "last3" | "last6" | "ytd";
 
@@ -41,15 +42,30 @@ export default function DashboardPage() {
   const view = useMemo(() => {
     if (!data) return null;
     const months = filterMonths(data.allMonths, scope, year);
+    const periodTotalGross = months.reduce((s, m) => s + (m.invoiceGross ?? m.invoiceTotal), 0);
     const periodTotalInvoice = months.reduce((s, m) => s + m.invoiceTotal, 0);
     const periodTaskCount = months.reduce((s, m) => s + m.taskCount, 0);
     const highestMonth =
-      months.length > 0 ? [...months].sort((a, b) => b.invoiceTotal - a.invoiceTotal)[0] : null;
+      months.length > 0
+        ? [...months].sort(
+            (a, b) => (b.invoiceGross ?? b.invoiceTotal) - (a.invoiceGross ?? a.invoiceTotal),
+          )[0]
+        : null;
     const lowestMonth =
-      months.length > 1 ? [...months].sort((a, b) => a.invoiceTotal - b.invoiceTotal)[0] : null;
-    if (highestMonth && lowestMonth && highestMonth.invoiceTotal === lowestMonth.invoiceTotal)
+      months.length > 1
+        ? [...months].sort(
+            (a, b) => (a.invoiceGross ?? a.invoiceTotal) - (b.invoiceGross ?? b.invoiceTotal),
+          )[0]
+        : null;
+    if (
+      highestMonth &&
+      lowestMonth &&
+      (highestMonth.invoiceGross ?? highestMonth.invoiceTotal) ===
+        (lowestMonth.invoiceGross ?? lowestMonth.invoiceTotal)
+    )
       return {
         months,
+        periodTotalGross,
         periodTotalInvoice,
         periodTaskCount,
         highestMonth,
@@ -58,6 +74,7 @@ export default function DashboardPage() {
       };
     return {
       months,
+      periodTotalGross,
       periodTotalInvoice,
       periodTaskCount,
       highestMonth,
@@ -69,7 +86,7 @@ export default function DashboardPage() {
   if (err) return <p className="text-red-600">{err}</p>;
   if (!data || !view) return <p className="text-gray-400">Carregando dashboard…</p>;
 
-  const fmt = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const rowGross = (m: DashboardMonthRow) => m.invoiceGross ?? m.invoiceTotal;
 
   return (
     <div className="max-w-4xl mx-auto space-y-8">
@@ -108,14 +125,18 @@ export default function DashboardPage() {
 
       <section className="rounded-3xl border border-[#7C3AED]/20 bg-[#1E1B4B] text-white p-6 shadow-lg">
         <p className="text-xs font-bold uppercase text-violet-300 mb-1">Total no período — {view.periodLabel}</p>
-        <p className="text-4xl font-black">{fmt(view.periodTotalInvoice)}</p>
-        <p className="text-sm text-violet-200 mt-2">{view.periodTaskCount} entregas no período</p>
+        <MoneyPair gross={view.periodTotalGross} net={view.periodTotalInvoice} layout="heroDark" />
+        <p className="text-sm text-violet-200 mt-3">{view.periodTaskCount} entregas no período</p>
       </section>
 
       {data.currentMonth && (
         <section className="rounded-3xl border-2 border-[#7C3AED]/30 bg-gradient-to-br from-[#F3E8FF] to-white p-6 shadow-sm">
           <p className="text-xs font-bold uppercase text-[#7C3AED] mb-1">Mês vigente ({data.currentMonth.yearMonth})</p>
-          <p className="text-4xl font-black text-[#1E1B4B]">{fmt(data.currentMonth.invoiceTotal)}</p>
+          <MoneyPair
+            gross={rowGross(data.currentMonth)}
+            net={data.currentMonth.invoiceTotal}
+            layout="hero"
+          />
           <p className="text-sm text-gray-600 mt-2">
             {data.currentMonth.hoursText} · {data.currentMonth.taskCount} entregas
           </p>
@@ -128,27 +149,19 @@ export default function DashboardPage() {
         </section>
       )}
 
-      <UsageGrid months={view.months} fmt={fmt} workbookId={workbookId} />
+      <UsageGrid months={view.months} workbookId={workbookId} />
 
       {(view.highestMonth || view.lowestMonth) && (
         <div className="grid sm:grid-cols-2 gap-4">
-          {view.highestMonth && <HighlightCard label="Maior salário (NF)" row={view.highestMonth} tone="emerald" fmt={fmt} />}
-          {view.lowestMonth && <HighlightCard label="Menor salário (NF)" row={view.lowestMonth} tone="amber" fmt={fmt} />}
+          {view.highestMonth && <HighlightCard label="Maior mês (bruto)" row={view.highestMonth} tone="emerald" />}
+          {view.lowestMonth && <HighlightCard label="Menor mês (bruto)" row={view.lowestMonth} tone="amber" />}
         </div>
       )}
     </div>
   );
 }
 
-function UsageGrid({
-  months,
-  fmt,
-  workbookId,
-}: {
-  months: DashboardMonthRow[];
-  fmt: (n: number) => string;
-  workbookId: number;
-}) {
+function UsageGrid({ months, workbookId }: { months: DashboardMonthRow[]; workbookId: number }) {
   if (months.length === 0)
     return <p className="text-gray-400">Sem meses com dados neste período. Importe o SharePoint em Configurações.</p>;
 
@@ -158,7 +171,7 @@ function UsageGrid({
         <thead className="bg-[#FAF5FF] text-left text-xs font-bold uppercase text-gray-500">
           <tr>
             <th className="px-4 py-3">Mês</th>
-            <th className="px-4 py-3">NF (R$)</th>
+            <th className="px-4 py-3">Total · líquido</th>
             <th className="px-4 py-3">Horas</th>
             <th className="px-4 py-3">R$/h</th>
             <th className="px-4 py-3">Entregas</th>
@@ -172,7 +185,9 @@ function UsageGrid({
                   {m.yearMonth}
                 </Link>
               </td>
-              <td className="px-4 py-3 font-black">{fmt(m.invoiceTotal)}</td>
+              <td className="px-4 py-3">
+                <MoneyPair gross={m.invoiceGross ?? m.invoiceTotal} net={m.invoiceTotal} layout="table" />
+              </td>
               <td className="px-4 py-3">{m.hoursText}</td>
               <td className="px-4 py-3 text-gray-600">
                 {m.hourlyRate.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
@@ -190,19 +205,20 @@ function HighlightCard({
   label,
   row,
   tone,
-  fmt,
 }: {
   label: string;
   row: DashboardMonthRow;
   tone: "emerald" | "amber";
-  fmt: (n: number) => string;
 }) {
   const box = tone === "emerald" ? "bg-emerald-50 border-emerald-200" : "bg-amber-50 border-amber-200";
+  const gross = row.invoiceGross ?? row.invoiceTotal;
   return (
     <div className={`rounded-2xl border p-4 ${box}`}>
       <p className="text-xs font-bold uppercase opacity-70">{label}</p>
       <p className="text-lg font-black">{row.yearMonth}</p>
-      <p className="text-2xl font-black mt-1">{fmt(row.invoiceTotal)}</p>
+      <div className="mt-2">
+        <MoneyPair gross={gross} net={row.invoiceTotal} layout="hero" />
+      </div>
       <p className="text-sm mt-1 opacity-80">
         {row.hoursText} · {row.taskCount} entregas
       </p>

@@ -1,21 +1,17 @@
 import type { MonthForecast } from "@/lib/api";
+import { fmtBrl, MoneyPair } from "@/components/MoneyPair";
 
 export function ForecastCard({ forecast }: { forecast: MonthForecast }) {
+  const gross = forecast.invoiceGross ?? forecast.servicesValue + forecast.fixedExpenses;
   return (
     <div className="rounded-3xl border border-violet-100 bg-white p-6 shadow-sm shadow-violet-100/50">
-      <p className="text-xs font-bold uppercase tracking-wider text-[#7C3AED] mb-2">Projeção NF</p>
-      <p className="text-3xl font-black text-[#1E1B4B]">
-        R$ {forecast.invoiceTotal.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
-      </p>
-      <p className="text-sm text-gray-500 mt-1">
-        Serviços R$ {forecast.servicesValue.toFixed(2)}
+      <p className="text-xs font-bold uppercase tracking-wider text-[#7C3AED] mb-3">Projeção NF</p>
+      <MoneyPair gross={gross} net={forecast.invoiceTotal} layout="hero" />
+      <p className="text-sm text-gray-500 mt-3">
+        Serviços {fmtBrl(forecast.servicesValue)} + ajuda de custo {fmtBrl(forecast.fixedExpenses)}
         {forecast.nfTaxPercent > 0 && (
-          <>
-            {" "}
-            − {forecast.nfTaxPercent}% NF (R$ {forecast.nfTaxAmount.toFixed(2)})
-          </>
-        )}{" "}
-        + ajuda de custo R$ {forecast.fixedExpenses.toFixed(2)}
+          <> · NF −{forecast.nfTaxPercent}% ({fmtBrl(forecast.nfTaxAmount)})</>
+        )}
       </p>
       <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
         <div>

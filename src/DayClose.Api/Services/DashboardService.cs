@@ -27,6 +27,7 @@ public record DashboardPayloadDto(
 
 public record DashboardMonthRow(
     string YearMonth,
+    decimal InvoiceGross,
     decimal InvoiceTotal,
     string HoursText,
     decimal HoursDecimal,

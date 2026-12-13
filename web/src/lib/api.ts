@@ -90,6 +90,7 @@ export type MonthForecast = {
   nfTaxPercent: number;
   nfTaxAmount: number;
   fixedExpenses: number;
+  invoiceGross: number;
   invoiceTotal: number;
   nfText: string;
   yellowDays: string[];
@@ -106,6 +107,7 @@ export type MonthDetail = {
 
 export type DashboardMonthRow = {
   yearMonth: string;
+  invoiceGross: number;
   invoiceTotal: number;
   hoursText: string;
   hoursDecimal: number;

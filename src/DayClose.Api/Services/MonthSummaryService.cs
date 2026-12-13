@@ -60,6 +60,7 @@ public class MonthSummaryService(AppDbContext db, AdoClient ado, ILogger<MonthSu
             var hours = days.Sum(d => (double)(d.SharePointHours ?? PunchHours(d) ?? 0));
             rows.Add(new DashboardMonthRow(
                 ym,
+                forecast.InvoiceGross,
                 forecast.InvoiceTotal,
                 forecast.TotalHoursText,
                 Math.Round((decimal)hours, 4),
