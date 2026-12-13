@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DayClose.Api.Services;
 
-public class MonthSummaryService(AppDbContext db, AdoClient ado)
+public class MonthSummaryService(AppDbContext db, AdoClient ado, ILogger<MonthSummaryService> log)
 {
     public async Task<List<MonthListItem>> ListMonthsAsync(CancellationToken ct)
     {
@@ -44,11 +44,42 @@ public class MonthSummaryService(AppDbContext db, AdoClient ado)
         var dayDtos = days.Select(d => ToDayCalendar(d)).ToList();
         var buckets = BuildBuckets(days);
         var allIds = buckets.SelectMany(b => b.Ids).Distinct().ToList();
-        var meta = allIds.Count > 0 ? await ado.FetchMetaForIdsAsync(allIds, ct) : new Dictionary<int, PaymentCalculator.WiMeta>();
+        var meta = await LoadAdoMetaOrEmptyAsync(yearMonth, allIds, ct);
         var forecast = PaymentCalculator.Calculate(
             buckets, meta, settings.HourlyRateNormal, settings.FixedExpenses, settings.NfTaxPercent);
 
         return new MonthDetailDto(yearMonth, dayDtos, forecast);
+    }
+
+    async Task<Dictionary<int, PaymentCalculator.WiMeta>> LoadAdoMetaOrEmptyAsync(
+        string yearMonth,
+        List<int> allIds,
+        CancellationToken ct)
+    {
+        if (allIds.Count == 0)
+            return new Dictionary<int, PaymentCalculator.WiMeta>();
+        if (!ado.IsConfigured)
+        {
+            log.LogWarning("ADO não configurado; projeção do mês {Ym} sem regra 2º bug", yearMonth);
+            return new Dictionary<int, PaymentCalculator.WiMeta>();
+        }
+
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(25));
+            return await ado.FetchMetaForIdsAsync(allIds, timeout.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            log.LogWarning("Timeout ao buscar metadados ADO para {Ym} ({Count} IDs)", yearMonth, allIds.Count);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Falha ao buscar metadados ADO para {Ym}; calendário segue sem 2º bug", yearMonth);
+        }
+
+        return new Dictionary<int, PaymentCalculator.WiMeta>();
     }
 
     static List<PaymentCalculator.DayBucket> BuildBuckets(List<WorkDay> days)

@@ -20,16 +20,23 @@ public class AdoClient(
 
     string BaseUrl => $"https://dev.azure.com/{Org}/{ProjectId}";
 
-    HttpClient CreateClient()
+    public bool IsConfigured =>
+        !string.IsNullOrEmpty(config["AZURE_DEVOPS_PAT_INPART"] ??
+                              Environment.GetEnvironmentVariable("AZURE_DEVOPS_PAT_INPART"));
+
+    HttpClient? TryCreateClient()
     {
         var pat = config["AZURE_DEVOPS_PAT_INPART"] ?? Environment.GetEnvironmentVariable("AZURE_DEVOPS_PAT_INPART");
         if (string.IsNullOrEmpty(pat))
-            throw new InvalidOperationException("AZURE_DEVOPS_PAT_INPART não definido");
+            return null;
         var client = httpClientFactory.CreateClient("ado");
         var b64 = Convert.ToBase64String(Encoding.ASCII.GetBytes($":{pat}"));
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", b64);
         return client;
     }
+
+    HttpClient CreateClient() =>
+        TryCreateClient() ?? throw new InvalidOperationException("AZURE_DEVOPS_PAT_INPART não definido");
 
     public async Task<Dictionary<string, int>> PollClosedAsync(CancellationToken ct)
     {
@@ -160,7 +167,23 @@ public class AdoClient(
     {
         var meta = new Dictionary<int, PaymentCalculator.WiMeta>();
         var idList = ids.Distinct().ToList();
-        using var client = CreateClient();
+        if (idList.Count == 0)
+            return meta;
+        var client = TryCreateClient();
+        if (client is null)
+            return meta;
+        using (client)
+        {
+            return await FetchMetaForIdsInternalAsync(client, idList, ct);
+        }
+    }
+
+    async Task<Dictionary<int, PaymentCalculator.WiMeta>> FetchMetaForIdsInternalAsync(
+        HttpClient client,
+        List<int> idList,
+        CancellationToken ct)
+    {
+        var meta = new Dictionary<int, PaymentCalculator.WiMeta>();
 
         async Task BatchFetchAsync(IEnumerable<int> chunk)
         {
@@ -181,7 +204,7 @@ public class AdoClient(
                 DateTimeOffset? created = null;
                 if (fields.TryGetProperty("System.CreatedDate", out var cd))
                     created = DateTimeOffset.Parse(cd.GetString()!, CultureInfo.InvariantCulture);
-                int? parent = fields.TryGetProperty("System.Parent", out var p) ? p.GetInt32() : null;
+                int? parent = ReadParentId(fields);
                 meta[id] = new PaymentCalculator.WiMeta(
                     fields.TryGetProperty("System.WorkItemType", out var wt) ? wt.GetString() ?? "" : "",
                     fields.TryGetProperty("System.Title", out var ti) ? ti.GetString() : null,
@@ -207,5 +230,17 @@ public class AdoClient(
         }
 
         return meta;
+    }
+
+    static int? ReadParentId(JsonElement fields)
+    {
+        if (!fields.TryGetProperty("System.Parent", out var p))
+            return null;
+        return p.ValueKind switch
+        {
+            JsonValueKind.Number => p.TryGetInt32(out var n) ? n : null,
+            JsonValueKind.String => int.TryParse(p.GetString(), out var s) ? s : null,
+            _ => null,
+        };
     }
 }
