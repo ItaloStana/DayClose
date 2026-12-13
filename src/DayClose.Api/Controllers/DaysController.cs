@@ -12,14 +12,16 @@ namespace DayClose.Api.Controllers;
 public class DaysController(AppDbContext db) : ControllerBase
 {
     [HttpGet("{date}")]
-    public async Task<IActionResult> Get(string date, CancellationToken ct)
+    public async Task<IActionResult> Get(string date, [FromQuery] int workbookId, CancellationToken ct)
     {
         if (!DateOnly.TryParse(date, out var workDate))
             return BadRequest();
+        if (workbookId <= 0)
+            return BadRequest(new { error = "Informe workbookId." });
         var day = await db.WorkDays.Include(d => d.ClosedItems)
-            .FirstOrDefaultAsync(d => d.WorkDate == workDate, ct);
+            .FirstOrDefaultAsync(d => d.SharePointWorkbookId == workbookId && d.WorkDate == workDate, ct);
         if (day is null)
-            return Ok(new { workDate = date, closedItems = Array.Empty<object>() });
+            return Ok(new { workDate = date, workbookId, closedItems = Array.Empty<object>() });
         var punch = TimeHelpers.PunchHours(day.StartTime, day.EndTime, day.BreakMinutes, day.LunchOutTime, day.LunchInTime);
         return Ok(new
         {
@@ -50,14 +52,19 @@ public class DaysController(AppDbContext db) : ControllerBase
     }
 
     [HttpPut("{date}")]
-    public async Task<IActionResult> Put(string date, [FromBody] DayUpdate body, CancellationToken ct)
+    public async Task<IActionResult> Put(string date, [FromQuery] int workbookId, [FromBody] DayUpdate body, CancellationToken ct)
     {
         if (!DateOnly.TryParse(date, out var workDate))
             return BadRequest();
-        var day = await db.WorkDays.FirstOrDefaultAsync(d => d.WorkDate == workDate, ct);
+        if (workbookId <= 0)
+            return BadRequest(new { error = "Informe workbookId." });
+        if (await db.SharePointWorkbooks.FindAsync([workbookId], ct) is null)
+            return BadRequest(new { error = "Planilha não encontrada." });
+        var day = await db.WorkDays.FirstOrDefaultAsync(
+            d => d.SharePointWorkbookId == workbookId && d.WorkDate == workDate, ct);
         if (day is null)
         {
-            day = new WorkDay { WorkDate = workDate };
+            day = new WorkDay { WorkDate = workDate, SharePointWorkbookId = workbookId };
             db.WorkDays.Add(day);
         }
         day.StartTime = body.StartTime;

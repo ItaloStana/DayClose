@@ -111,6 +111,38 @@ namespace DayClose.Api.Data.Migrations
                     b.ToTable("ClosedWorkItems");
                 });
 
+            modelBuilder.Entity("DayClose.Api.Data.SharePointWorkbook", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("DownloadUrl")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ShareUrl")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("SheetMonthsJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SharePointWorkbooks");
+                });
+
             modelBuilder.Entity("DayClose.Api.Data.WorkDay", b =>
                 {
                     b.Property<int>("Id")
@@ -146,6 +178,9 @@ namespace DayClose.Api.Data.Migrations
                     b.Property<DateTimeOffset?>("SharePointSentAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("SharePointWorkbookId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("StartTime")
                         .HasColumnType("text");
 
@@ -161,7 +196,7 @@ namespace DayClose.Api.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("WorkDate")
+                    b.HasIndex("SharePointWorkbookId", "WorkDate")
                         .IsUnique();
 
                     b.ToTable("WorkDays");
@@ -176,6 +211,17 @@ namespace DayClose.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("WorkDay");
+                });
+
+            modelBuilder.Entity("DayClose.Api.Data.WorkDay", b =>
+                {
+                    b.HasOne("DayClose.Api.Data.SharePointWorkbook", "SharePointWorkbook")
+                        .WithMany()
+                        .HasForeignKey("SharePointWorkbookId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("SharePointWorkbook");
                 });
 
             modelBuilder.Entity("DayClose.Api.Data.WorkDay", b =>

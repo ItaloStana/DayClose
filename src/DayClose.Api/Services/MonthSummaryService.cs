@@ -5,38 +5,14 @@ namespace DayClose.Api.Services;
 
 public class MonthSummaryService(AppDbContext db, AdoClient ado, ILogger<MonthSummaryService> log)
 {
-    public async Task<List<MonthListItem>> ListMonthsAsync(CancellationToken ct)
-    {
-        var dates = await db.WorkDays.AsNoTracking()
-            .Select(d => d.WorkDate)
-            .ToListAsync(ct);
-        var fromSp = dates.Select(d => $"{d.Year:D4}-{d.Month:D2}").Distinct().OrderByDescending(x => x).ToList();
-        if (fromSp.Count == 0)
-            fromSp.Add($"{DateTime.Now.Year:D4}-{DateTime.Now.Month:D2}");
-
-        var items = new List<MonthListItem>();
-        foreach (var ym in fromSp)
-        {
-            var (year, month) = ParseYm(ym);
-            var start = new DateOnly(year, month, 1);
-            var end = start.AddMonths(1).AddDays(-1);
-            var days = await db.WorkDays.AsNoTracking()
-                .Where(d => d.WorkDate >= start && d.WorkDate <= end)
-                .ToListAsync(ct);
-            var totalHours = days.Sum(d => (double)(d.SharePointHours ?? PunchHours(d) ?? 0));
-            items.Add(new MonthListItem(ym, TimeHelpers.FormatHours((decimal)totalHours), days.Count));
-        }
-        return items;
-    }
-
-    public async Task<MonthDetailDto> GetMonthAsync(string yearMonth, CancellationToken ct)
+    public async Task<MonthDetailDto> GetMonthAsync(int workbookId, string yearMonth, CancellationToken ct)
     {
         var (year, month) = ParseYm(yearMonth);
         var start = new DateOnly(year, month, 1);
         var end = start.AddMonths(1).AddDays(-1);
         var days = await db.WorkDays.AsNoTracking()
             .Include(d => d.ClosedItems)
-            .Where(d => d.WorkDate >= start && d.WorkDate <= end)
+            .Where(d => d.SharePointWorkbookId == workbookId && d.WorkDate >= start && d.WorkDate <= end)
             .OrderBy(d => d.WorkDate)
             .ToListAsync(ct);
 
@@ -48,7 +24,34 @@ public class MonthSummaryService(AppDbContext db, AdoClient ado, ILogger<MonthSu
         var forecast = PaymentCalculator.Calculate(
             buckets, meta, settings.HourlyRateNormal, settings.FixedExpenses, settings.NfTaxPercent);
 
-        return new MonthDetailDto(yearMonth, dayDtos, forecast);
+        return new MonthDetailDto(workbookId, yearMonth, dayDtos, forecast);
+    }
+
+    public async Task<MonthDetailDto> GetMonthWithPlaceholdersAsync(
+        int workbookId,
+        string yearMonth,
+        CancellationToken ct)
+    {
+        var detail = await GetMonthAsync(workbookId, yearMonth, ct);
+        var (year, month) = ParseYm(yearMonth);
+        var dim = DateTime.DaysInMonth(year, month);
+        var existing = detail.Days.ToDictionary(d => d.Day);
+        var full = new List<DayCalendarDto>();
+        for (var day = 1; day <= dim; day++)
+        {
+            if (existing.TryGetValue(day, out var dto))
+                full.Add(dto);
+            else
+                full.Add(new DayCalendarDto(
+                    $"{yearMonth}-{day:D2}",
+                    day,
+                    "vazio",
+                    0,
+                    0,
+                    false));
+        }
+
+        return detail with { Days = full };
     }
 
     async Task<Dictionary<int, PaymentCalculator.WiMeta>> LoadAdoMetaOrEmptyAsync(
@@ -137,4 +140,4 @@ public class MonthSummaryService(AppDbContext db, AdoClient ado, ILogger<MonthSu
 
 public record MonthListItem(string YearMonth, string TotalHours, int DayCount);
 public record DayCalendarDto(string Date, int Day, string Status, decimal Hours, decimal CompletedWork, bool Doubled);
-public record MonthDetailDto(string YearMonth, IReadOnlyList<DayCalendarDto> Days, PaymentCalculator.MonthForecast Forecast);
+public record MonthDetailDto(int WorkbookId, string YearMonth, IReadOnlyList<DayCalendarDto> Days, PaymentCalculator.MonthForecast Forecast);

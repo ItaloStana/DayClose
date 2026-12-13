@@ -37,6 +37,7 @@ builder.Services.AddHttpClient("ado", c => c.Timeout = TimeSpan.FromSeconds(90))
 builder.Services.AddScoped<AdoClient>();
 builder.Services.AddScoped<MicrosoftGraphAuthService>();
 builder.Services.AddScoped<SharePointExcelService>();
+builder.Services.AddScoped<SharePointWorkbookService>();
 builder.Services.AddScoped<MonthSummaryService>();
 builder.Services.AddHostedService<AdoPollHostedService>();
 
@@ -84,7 +85,9 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var config = scope.ServiceProvider.GetRequiredService<IConfiguration>();
     await db.Database.MigrateAsync();
+    await SharePointWorkbookSeed.EnsureDefaultAsync(db, config);
 }
 
 if (app.Environment.IsDevelopment())

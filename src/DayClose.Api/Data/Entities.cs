@@ -14,9 +14,24 @@ public class AppSettings
     public string? LastAdoPollUtc { get; set; }
 }
 
+public class SharePointWorkbook
+{
+    public int Id { get; set; }
+  /// <summary>Nome exibido (ex. Italo 2026).</summary>
+    public string Title { get; set; } = "";
+    public string DownloadUrl { get; set; } = "";
+    /// <summary>Link de compartilhamento para upload via Graph.</summary>
+    public string ShareUrl { get; set; } = "";
+    /// <summary>Abas yyyy-MM detectadas na planilha (JSON).</summary>
+    public string SheetMonthsJson { get; set; } = "[]";
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
 public class WorkDay
 {
     public int Id { get; set; }
+    public int SharePointWorkbookId { get; set; }
+    public SharePointWorkbook SharePointWorkbook { get; set; } = null!;
     public DateOnly WorkDate { get; set; }
     public string? StartTime { get; set; }
     /// <summary>SharePoint col. F — saída para almoço.</summary>

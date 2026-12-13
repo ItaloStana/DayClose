@@ -102,11 +102,12 @@ public class AdoClient(
                     newest = closedAt;
 
                 var workDate = TimeHelpers.ClosedAtToLocalDate(closedAt);
+                var workbookId = await SharePointWorkbookSeed.DefaultWorkbookIdAsync(db, ct);
                 var day = await db.WorkDays.Include(d => d.ClosedItems)
-                    .FirstOrDefaultAsync(d => d.WorkDate == workDate, ct);
+                    .FirstOrDefaultAsync(d => d.SharePointWorkbookId == workbookId && d.WorkDate == workDate, ct);
                 if (day is null)
                 {
-                    day = new WorkDay { WorkDate = workDate };
+                    day = new WorkDay { WorkDate = workDate, SharePointWorkbookId = workbookId };
                     db.WorkDays.Add(day);
                     await db.SaveChangesAsync(ct);
                 }

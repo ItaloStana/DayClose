@@ -1,0 +1,53 @@
+"use client";
+
+import { ForecastCard } from "@/components/ForecastCard";
+import { MonthCalendar } from "@/components/MonthCalendar";
+import { daycloseApi, type MonthDetail } from "@/lib/api";
+import { useEffect, useState } from "react";
+import { useParams } from "next/navigation";
+
+export default function MonthPage() {
+  const params = useParams();
+  const workbookId = Number(params.workbookId);
+  const ym = params.ym as string;
+  const [data, setData] = useState<MonthDetail | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!workbookId) return;
+    daycloseApi
+      .month(workbookId, ym)
+      .then(setData)
+      .catch((e) => setErr(e instanceof Error ? e.message : "Erro"));
+  }, [workbookId, ym]);
+
+  if (err) return <p className="text-red-600">{err}</p>;
+  if (!data) return <p className="text-gray-400">Carregando mês…</p>;
+
+  return (
+    <div className="max-w-5xl mx-auto space-y-8">
+      <header>
+        <h1 className="text-3xl font-black text-[#1E1B4B] tracking-tight">{ym}</h1>
+        <p className="text-gray-500 font-medium">Calendário espelhando SharePoint (P amarelo) + projeção com 2º bug 50%.</p>
+      </header>
+      <div className="grid lg:grid-cols-3 gap-8">
+        <div className="lg:col-span-2 rounded-3xl border border-violet-100 bg-white p-6 shadow-sm">
+          <MonthCalendar workbookId={workbookId} yearMonth={ym} days={data.days} />
+        </div>
+        <ForecastCard forecast={data.forecast} />
+      </div>
+      {data.forecast.yellowDays.length > 0 && (
+        <div className="rounded-2xl bg-[#FEF9C3]/40 border border-yellow-200 p-4 text-sm">
+          <p className="font-bold text-yellow-900 mb-2">Dias com P amarelo</p>
+          <ul className="flex flex-wrap gap-2">
+            {data.forecast.yellowDays.map((d) => (
+              <li key={d} className="bg-white/80 px-2 py-1 rounded-lg text-yellow-900 font-semibold text-xs">
+                {d}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}

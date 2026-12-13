@@ -9,32 +9,20 @@ namespace DayClose.Api.Controllers;
 [Route("api/sharepoint")]
 public class SharePointController(SharePointExcelService excel) : ControllerBase
 {
-    [HttpPost("import/{yearMonth}")]
-    public async Task<IActionResult> ImportMonth(string yearMonth, CancellationToken ct)
-    {
-        try
-        {
-            var n = await excel.ImportMonthAsync(yearMonth, ct);
-            return Ok(new { importedDays = n });
-        }
-        catch (InvalidOperationException ex)
-        {
-            return BadRequest(new { error = ex.Message });
-        }
-        catch (Exception ex)
-        {
-            return Problem(detail: ex.Message, statusCode: 500, title: "Falha ao importar SharePoint");
-        }
-    }
-
     [HttpPost("push/{date}")]
-    public async Task<IActionResult> PushDay(string date, [FromBody] SharePointPushBody? body, CancellationToken ct)
+    public async Task<IActionResult> PushDay(
+        string date,
+        [FromQuery] int workbookId,
+        [FromBody] SharePointPushBody? body,
+        CancellationToken ct)
     {
         if (!DateOnly.TryParse(date, out var workDate))
             return BadRequest();
+        if (workbookId <= 0)
+            return BadRequest(new { error = "Informe workbookId." });
         try
         {
-            var result = await excel.PushDayAsync(workDate, body?.ExtraIds, ct);
+            var result = await excel.PushDayAsync(workbookId, workDate, body?.ExtraIds, ct);
             return Ok(new
             {
                 ok = true,

@@ -66,6 +66,12 @@ export type MicrosoftDeviceChallenge = {
 
 export type MonthListItem = { yearMonth: string; totalHours: string; dayCount: number };
 
+export type WorkbookSidebar = {
+  id: number;
+  title: string;
+  months: MonthListItem[];
+};
+
 export type DayCalendar = {
   date: string;
   day: number;
@@ -90,9 +96,16 @@ export type MonthForecast = {
 };
 
 export type MonthDetail = {
+  workbookId: number;
   yearMonth: string;
   days: DayCalendar[];
   forecast: MonthForecast;
+};
+
+export type SharePointWorkbookCreate = {
+  id: number;
+  title: string;
+  sheetMonths: string[];
 };
 
 export const daycloseApi = {
@@ -101,10 +114,27 @@ export const daycloseApi = {
       method: "POST",
       body: JSON.stringify({ username, password }),
     }),
-  months: () => api<MonthListItem[]>("/api/months"),
-  month: (ym: string) => api<MonthDetail>(`/api/months/${ym}`),
-  day: (date: string) => api<Record<string, unknown>>(`/api/days/${date}`),
-  saveDay: (date: string, body: {
+  workbooks: () => api<WorkbookSidebar[]>("/api/workbooks"),
+  createWorkbook: (title: string, url: string) =>
+    api<SharePointWorkbookCreate>("/api/workbooks", {
+      method: "POST",
+      body: JSON.stringify({ title, url }),
+    }),
+  updateWorkbook: (id: number, body: { title?: string; url?: string }) =>
+    api<{ id: number; title: string; sheetMonths: string[] }>(`/api/workbooks/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  deleteWorkbook: (id: number) => api<{ ok: boolean }>(`/api/workbooks/${id}`, { method: "DELETE" }),
+  refreshWorkbookSheets: (id: number) =>
+    api<{ sheetMonths: string[] }>(`/api/workbooks/${id}/refresh-sheets`, { method: "POST" }),
+  importWorkbook: (id: number) =>
+    api<{ importedDays: number }>(`/api/workbooks/${id}/import`, { method: "POST" }),
+  month: (workbookId: number, ym: string) =>
+    api<MonthDetail>(`/api/workbooks/${workbookId}/months/${ym}`),
+  day: (workbookId: number, date: string) =>
+    api<Record<string, unknown>>(`/api/days/${date}?workbookId=${workbookId}`),
+  saveDay: (workbookId: number, date: string, body: {
     startTime?: string;
     lunchOutTime?: string;
     lunchInTime?: string;
@@ -112,7 +142,10 @@ export const daycloseApi = {
     breakMinutes: number;
     projectName?: string | null;
   }) =>
-    api<{ ok: boolean }>(`/api/days/${date}`, { method: "PUT", body: JSON.stringify(body) }),
+    api<{ ok: boolean }>(`/api/days/${date}?workbookId=${workbookId}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
   settings: () =>
     api<{
       hourlyRateNormal: number;
@@ -127,11 +160,9 @@ export const daycloseApi = {
     nfTaxPercent?: number;
     projectPresets?: string[];
   }) => api<{ ok: boolean }>("/api/settings", { method: "PUT", body: JSON.stringify(body) }),
-  importSharePoint: (ym: string) =>
-    api<{ importedDays: number }>(`/api/sharepoint/import/${ym}`, { method: "POST" }),
-  pushSharePoint: (date: string, extraIds?: number[]) =>
+  pushSharePoint: (workbookId: number, date: string, extraIds?: number[]) =>
     api<{ ok: boolean; punchHours?: number; project?: string; ids?: number[] }>(
-      `/api/sharepoint/push/${date}`,
+      `/api/sharepoint/push/${date}?workbookId=${workbookId}`,
       { method: "POST", body: JSON.stringify({ extraIds: extraIds ?? null }) },
     ),
   completeMicrosoftLogin: (flowId: string) =>

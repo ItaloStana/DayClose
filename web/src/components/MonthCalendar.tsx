@@ -10,7 +10,15 @@ const statusStyle: Record<string, string> = {
   dobrado: "bg-[#FEF9C3] text-[#854D0E] border-yellow-300",
 };
 
-export function MonthCalendar({ yearMonth, days }: { yearMonth: string; days: DayCalendar[] }) {
+export function MonthCalendar({
+  workbookId,
+  yearMonth,
+  days,
+}: {
+  workbookId: number;
+  yearMonth: string;
+  days: DayCalendar[];
+}) {
   const [y, m] = yearMonth.split("-").map(Number);
   const first = new Date(y, m - 1, 1);
   const startPad = (first.getDay() + 6) % 7;
@@ -38,7 +46,7 @@ export function MonthCalendar({ yearMonth, days }: { yearMonth: string; days: Da
           return (
             <Link
               key={date}
-              href={`/day/${date}`}
+              href={`/w/${workbookId}/day/${date}`}
               className={`rounded-2xl border p-2 min-h-[72px] flex flex-col items-start gap-1 text-left transition hover:shadow-md hover:-translate-y-0.5 ${statusStyle[st] ?? statusStyle.vazio}`}
             >
               <span className="text-sm font-black">{day}</span>

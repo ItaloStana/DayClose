@@ -9,16 +9,12 @@ namespace DayClose.Api.Controllers;
 [Route("api/months")]
 public class MonthsController(MonthSummaryService months) : ControllerBase
 {
-    [HttpGet]
-    public async Task<IActionResult> List(CancellationToken ct) =>
-        Ok(await months.ListMonthsAsync(ct));
-
-    [HttpGet("{yearMonth}")]
-    public async Task<IActionResult> Get(string yearMonth, CancellationToken ct)
+    [HttpGet("{workbookId:int}/{yearMonth}")]
+    public async Task<IActionResult> Get(int workbookId, string yearMonth, CancellationToken ct)
     {
         try
         {
-            return Ok(await months.GetMonthAsync(yearMonth, ct));
+            return Ok(await months.GetMonthWithPlaceholdersAsync(workbookId, yearMonth, ct));
         }
         catch (Exception ex)
         {

@@ -30,9 +30,28 @@ public class SharePointExcelService(
     const string DefaultShareUrl =
         "https://zdzcodecombr-my.sharepoint.com/:x:/g/personal/zdzislaw_zdzcode_com_br/IQBeTeBCYWhTQ5NR4PUOJyX1AXSocq3NoYyFKt2iijYo_VM";
 
-    public async Task<byte[]> DownloadWorkbookAsync(CancellationToken ct)
+    public async Task<byte[]> DownloadWorkbookAsync(SharePointWorkbook source, CancellationToken ct)
     {
-        var url = config["DAYCLOSE_SHAREPOINT_DOWNLOAD_URL"] ?? DefaultDownloadUrl;
+        var url = string.IsNullOrWhiteSpace(source.DownloadUrl)
+            ? config["DAYCLOSE_SHAREPOINT_DOWNLOAD_URL"] ?? DefaultDownloadUrl
+            : source.DownloadUrl;
+        return await DownloadBytesFromUrlAsync(url, ct);
+    }
+
+    public async Task<List<string>> ListMonthSheetsAsync(SharePointWorkbook source, CancellationToken ct)
+    {
+        var bytes = await DownloadWorkbookAsync(source, ct);
+        await using var ms = new MemoryStream(bytes);
+        using var wb = new XLWorkbook(ms);
+        return wb.Worksheets
+            .Select(ws => ws.Name)
+            .Where(SharePointUrlHelper.IsMonthSheet)
+            .OrderByDescending(x => x)
+            .ToList();
+    }
+
+    async Task<byte[]> DownloadBytesFromUrlAsync(string url, CancellationToken ct)
+    {
         var client = httpClientFactory.CreateClient();
         client.Timeout = TimeSpan.FromMinutes(2);
         client.DefaultRequestHeaders.TryAddWithoutValidation(
@@ -44,14 +63,14 @@ public class SharePointExcelService(
         if (bytes.Length < 4 || bytes[0] != 0x50 || bytes[1] != 0x4B)
         {
             throw new InvalidOperationException(
-                "SharePoint não devolveu um Excel (.xlsx). Confira DAYCLOSE_SHAREPOINT_DOWNLOAD_URL ou se o link exige login.");
+                "SharePoint não devolveu um Excel (.xlsx). Use link público de download ou confira o link salvo.");
         }
         return bytes;
     }
 
-    public async Task<int> ImportMonthAsync(string yearMonth, CancellationToken ct)
+    public async Task<int> ImportMonthAsync(SharePointWorkbook source, string yearMonth, CancellationToken ct)
     {
-        var bytes = await DownloadWorkbookAsync(ct);
+        var bytes = await DownloadWorkbookAsync(source, ct);
         await using var ms = new MemoryStream(bytes);
         using var wb = new XLWorkbook(ms);
         if (!wb.Worksheets.TryGetWorksheet(yearMonth, out var ws))
@@ -80,10 +99,11 @@ public class SharePointExcelService(
             }
             ids = ids.Distinct().ToList();
 
-            var dayEntity = await db.WorkDays.FirstOrDefaultAsync(d => d.WorkDate == workDate.Value, ct);
+            var dayEntity = await db.WorkDays.FirstOrDefaultAsync(
+                d => d.SharePointWorkbookId == source.Id && d.WorkDate == workDate.Value, ct);
             if (dayEntity is null)
             {
-                dayEntity = new WorkDay { WorkDate = workDate.Value };
+                dayEntity = new WorkDay { WorkDate = workDate.Value, SharePointWorkbookId = source.Id };
                 db.WorkDays.Add(dayEntity);
             }
             dayEntity.SharePointHours = hours;
@@ -94,7 +114,7 @@ public class SharePointExcelService(
         }
 
         await db.SaveChangesAsync(ct);
-        log.LogInformation("SharePoint import {Month}: {Count} dias", yearMonth, updated);
+        log.LogInformation("SharePoint import {Workbook} {Month}: {Count} dias", source.Title, yearMonth, updated);
         return updated;
     }
 
@@ -283,12 +303,13 @@ public class SharePointExcelService(
     }
 
     public async Task<SharePointPushResult> PushDayAsync(
+        int workbookId,
         DateOnly workDate,
         IReadOnlyList<int>? extraIds,
         CancellationToken ct)
     {
-        var day = await db.WorkDays.Include(d => d.ClosedItems)
-            .FirstOrDefaultAsync(d => d.WorkDate == workDate, ct);
+        var day = await db.WorkDays.Include(d => d.ClosedItems).Include(d => d.SharePointWorkbook)
+            .FirstOrDefaultAsync(d => d.SharePointWorkbookId == workbookId && d.WorkDate == workDate, ct);
         if (day is null)
             throw new InvalidOperationException("Dia não encontrado. Salve o ponto antes de enviar.");
         if (string.IsNullOrWhiteSpace(day.StartTime) || string.IsNullOrWhiteSpace(day.EndTime))
@@ -309,7 +330,7 @@ public class SharePointExcelService(
             }
         }
 
-        var bytes = await DownloadWorkbookAsync(ct);
+        var bytes = await DownloadWorkbookAsync(day.SharePointWorkbook, ct);
         byte[] updatedBytes;
         await using (var read = new MemoryStream(bytes))
         {
@@ -324,7 +345,10 @@ public class SharePointExcelService(
         }
 
         var token = await graphAuth.GetAccessTokenAsync(ct);
-        await UploadWorkbookAsync(updatedBytes, token, ct);
+        var shareUrl = string.IsNullOrWhiteSpace(day.SharePointWorkbook.ShareUrl)
+            ? config["DAYCLOSE_SHAREPOINT_SHARE_URL"] ?? DefaultShareUrl
+            : day.SharePointWorkbook.ShareUrl;
+        await UploadWorkbookAsync(updatedBytes, token, shareUrl, ct);
 
         var punch = TimeHelpers.PunchHours(day.StartTime, day.EndTime, day.BreakMinutes, lunchOut, lunchIn);
         day.ProjectName = project;
@@ -363,9 +387,8 @@ public class SharePointExcelService(
         ws.Cell(row, "V").Value = ids.Count > 0 ? string.Join(", ", ids) : null;
     }
 
-    async Task UploadWorkbookAsync(byte[] content, string accessToken, CancellationToken ct)
+    async Task UploadWorkbookAsync(byte[] content, string accessToken, string shareUrl, CancellationToken ct)
     {
-        var shareUrl = config["DAYCLOSE_SHAREPOINT_SHARE_URL"] ?? DefaultShareUrl;
         var metaUrl = ShareToDriveItemUrl(shareUrl);
         var client = httpClientFactory.CreateClient();
         client.Timeout = TimeSpan.FromMinutes(2);
